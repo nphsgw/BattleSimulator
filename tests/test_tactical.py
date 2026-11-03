@@ -466,7 +466,9 @@ def test_damage_is_monotonic_in_an_isolated_duel():
         assert battle.result_ is not None
         return battle.result_.ticks
 
-    assert duration(5) <= duration(1)
+    # Hand-derived: hp 10, hit chance 1 at distance 0, so ceil(10 / damage) ticks.
+    assert duration(5) == 2
+    assert duration(1) == 10
 
 
 def test_timeout_and_stalemate_are_distinct():
@@ -580,6 +582,12 @@ def test_team_label_exchange_exchanges_reported_winner_label():
 def test_tactical_v1_baseline_distribution():
     baseline_path = Path(__file__).parent / "baselines" / "tactical-v1.json"
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    # Baseline = change detector (docs/validation-plan.md), 32 fixed seeds, exact
+    # win/undecided counts and mean_ticks within np.isclose defaults. Placement
+    # scale is 0, so only the hit stream varies: this does not exercise B1's
+    # shots and is not evidence of tactical validity. If RULES_VERSION changes,
+    # regenerate the baseline and update its rules_version.
+    assert baseline["rules_version"] == RULES_VERSION
     scenario = bsm.BattleScenario(
         armies=(
             bsm.ArmySpec("B1 battledroid", 1, position_parameters=(-1.0, 0.0)),
@@ -612,3 +620,215 @@ def test_tactical_v1_baseline_distribution():
         np.mean([result.ticks for result in results]),
         baseline["mean_ticks"],
     )
+
+
+def _run_micro(matrix, *, bounds=(0.0, 10.0, 0.0, 10.0), terrain=None, **rule_args):
+    rule_args.setdefault("line_of_sight", False)
+    rule_args.setdefault("collision", False)
+    rule_args.setdefault("max_ticks", 1)
+    if terrain is None:
+        terrain = bsm.Terrain(bounds, 1.0, None).generate()
+    return simulate_tactical(
+        matrix,
+        terrain,
+        rules=bsm.BattleRules(**rule_args),
+        streams=RandomStreams.from_seed(1),
+        scenario_id="micro",
+        simulator_version=bsm.__version__,
+    )
+
+
+def _shot_chances(run) -> dict[int, float]:
+    return {
+        event.actor_id: event.value
+        for event in run.result.events
+        if event.kind == "shot" and event.value is not None
+    }
+
+
+def test_shot_is_allowed_exactly_at_range_and_not_beyond():
+    """Claim: effective range is inclusive (docs/simulation-rules.md: hit chance is
+    halved, not zero, at the range limit). Distance 5 with range 5 gives
+    1 * (1 - 0.5 * 5 / 5) = 0.5. Rejects `distance >= range` and `> range + eps`.
+    Non-goal: movement toward the range edge.
+    """
+    on_edge = _spatial_matrix()
+    on_edge["range"] = 5
+    on_edge["x"] = [1, 6]
+    chances = _shot_chances(_run_micro(on_edge))
+    assert set(chances) == {10, 20}
+    assert all(np.isclose(value, 0.5) for value in chances.values())
+
+    beyond = on_edge.copy()
+    beyond["x"] = [1, 6.01]
+    assert _shot_chances(_run_micro(beyond)) == {}
+
+
+def test_hit_chance_uses_target_dodge_not_actor_dodge():
+    """Claim: chance = acc * (1 - target dodge) * (1 - 0.5 * d / range)
+    (docs/simulation-rules.md). Hand values, d=4, range=8, factor 0.75:
+    A(dodge .25) shoots B(dodge .5): 1 * 0.5 * 0.75 = 0.375;
+    B shoots A: 1 * 0.75 * 0.75 = 0.5625. Rejects using the shooter's own dodge.
+    """
+    matrix = _spatial_matrix()
+    matrix["range"] = 8
+    matrix["x"] = [1, 5]
+    matrix["dodge"] = [0.25, 0.5]
+    chances = _shot_chances(_run_micro(matrix))
+
+    assert np.isclose(chances[10], 0.375)
+    assert np.isclose(chances[20], 0.5625)
+
+
+def test_armor_absorbs_up_to_its_value_and_overflow_reaches_hp():
+    """Claim: armor absorbs damage first, the excess goes to HP
+    (docs/simulation-rules.md). Same position gives chance 1. Damage 8 on armor 5:
+    armor 0, hp 100 - 3 = 97. Rejects a full-hit absorb (hp stays 100) and a
+    discarded overflow. Non-goal: multiple hits in one tick.
+    """
+    matrix = _spatial_matrix()
+    matrix["x"] = [5, 5]
+    matrix["range"] = 20
+    matrix["armor"] = [0, 5]
+    matrix["dmg"] = [8, 0]
+    result = _run_micro(matrix).result
+
+    defender = next(team for team in result.teams if team.team_id == 1)
+    assert defender.remaining_armor == 0
+    assert defender.remaining_hp == 97
+
+
+def test_height_difference_scales_damage_and_is_floored_at_zero():
+    """Claim: damage = dmg * ((z_i - z_j) / 2 + 1), floored at 0 in rules v1
+    (docs/simulation-rules.md). Attacker on z=4 vs target on z=0, dmg 2:
+    2 * (4/2 + 1) = 6; reverse raw factor is (-4/2 + 1) = -1 -> 0.
+    Range 1e6 makes hit chance ~1 for the fixed seed. Rejects swapped z and a
+    missing floor.
+    """
+    matrix = _spatial_matrix()
+    matrix["range"] = 1e6
+    matrix["dmg"] = 2
+    matrix["x"] = [2, 9]
+    terrain = bsm.Terrain((0.0, 10.0, 0.0, 10.0), 1.0, "grid")
+    terrain._Z = np.zeros((10, 10))
+    terrain._Z[:5, :] = 4
+    run = _run_micro(matrix, terrain=terrain)
+
+    hits = {
+        event.actor_id: event.value
+        for event in run.result.events
+        if event.kind == "hit"
+    }
+    assert hits == {10: 6.0, 20: 0.0}
+
+
+def test_unobstructed_line_of_sight_allows_shots():
+    """Claim: line_of_sight=True only blocks when terrain intervenes; the positive
+    case on flat terrain still fires. Rejects an always-blocked LOS check.
+    """
+    chances = _shot_chances(_run_micro(_spatial_matrix(), line_of_sight=True))
+
+    assert set(chances) == {10, 20}
+
+
+def test_equal_distance_target_tie_break_uses_stable_id_not_array_order():
+    """Claim: equidistant enemies are tie-broken by stable ID
+    (docs/simulation-rules.md). Array order is [A(10), B1(30), B2(20)] so a
+    first-in-array tie-break would pick 30; stable ID picks 20.
+    """
+    matrix = bsm.Battle._generate_M(3)
+    matrix["stable_id"] = [10, 30, 20]
+    matrix["team"] = [0, 1, 1]
+    matrix["target"] = [0, 0, 0]
+    matrix["hp"] = 100
+    matrix["range"] = 1
+    matrix["attack_interval"] = 1
+    matrix["radius"] = 0.1
+    matrix["x"] = [5, 7, 3]
+    matrix["y"] = [5, 5, 5]
+    run = _run_micro(matrix)
+
+    chosen = [
+        event.target_id
+        for event in run.result.events
+        if event.kind == "target" and event.actor_id == 10
+    ]
+    assert chosen == [20]
+
+
+def _idle_matrix() -> np.ndarray:
+    matrix = _spatial_matrix()
+    matrix["range"] = 1
+    matrix["x"] = [1, 9]
+    return matrix
+
+
+def test_stalemate_triggers_at_exactly_stalemate_ticks():
+    """Claim: stalemate after `stalemate_ticks` ticks without change
+    (docs/simulation-rules.md). Units are out of range and static, so ticks == 3.
+    Rejects `>` instead of `>=`.
+    """
+    result = _run_micro(_idle_matrix(), max_ticks=100, stalemate_ticks=3).result
+
+    assert result.termination_reason == bsm.TerminationReason.STALEMATE
+    assert result.ticks == 3
+
+
+def test_stalemate_has_priority_over_timeout_on_the_same_tick():
+    """Claim: when conditions coincide, the listed order wins and timeout is last
+    (docs/simulation-rules.md, Termination And Outcome).
+    """
+    same_tick = _run_micro(_idle_matrix(), max_ticks=5, stalemate_ticks=5).result
+    timeout_first = _run_micro(_idle_matrix(), max_ticks=4, stalemate_ticks=5).result
+
+    assert same_tick.termination_reason == bsm.TerminationReason.STALEMATE
+    assert same_tick.ticks == 5
+    assert timeout_first.termination_reason == bsm.TerminationReason.TIMEOUT
+    assert timeout_first.ticks == 4
+
+
+def test_objective_is_won_exactly_at_capture_ticks():
+    """Claim: sole occupation for capture_ticks ticks wins. Capture 3 gives
+    ticks == 3 and winner (0,). Rejects `>` instead of `>=` on progress.
+    """
+    run = _run_micro(
+        _idle_matrix(),
+        max_ticks=100,
+        objectives=(bsm.ObjectiveZone(1, 5, 0.5, 3),),
+    )
+
+    assert run.result.termination_reason == bsm.TerminationReason.OBJECTIVE
+    assert run.result.winner_team_ids == (0,)
+    assert run.result.ticks == 3
+
+
+def test_keyed_generators_are_separated_by_subsystem_name():
+    """Claim: the same entity key in different subsystems gives different draws,
+    and the same (name, key) is reproducible. Rejects a digest that drops the
+    name, which would couple targeting and hit.
+    """
+    streams = RandomStreams.from_seed(7)
+    hit = streams.keyed_generator("hit", "3:10").random(4)
+    targeting = streams.keyed_generator("targeting", "3:10").random(4)
+
+    assert not np.array_equal(hit, targeting)
+    assert np.array_equal(hit, streams.keyed_generator("hit", "3:10").random(4))
+
+
+def test_for_trial_varies_only_the_requested_subsystems():
+    """Claim: randomized={'combat'} changes combat streams per trial and fixes the
+    others at the root seed; randomized={'placement'} does the opposite
+    (docs/model-contract.md, Random Streams).
+    """
+
+    def draw(trial_seed: int, randomized: set[str], name: str) -> list[float]:
+        streams = RandomStreams.for_trial(
+            root_seed=1, trial_seed=trial_seed, randomized=randomized
+        )
+        return streams.keyed_generator(name, "k").random(3).tolist()
+
+    assert draw(2, {"combat"}, "hit") != draw(3, {"combat"}, "hit")
+    assert draw(2, {"combat"}, "targeting") != draw(3, {"combat"}, "targeting")
+    assert draw(2, {"combat"}, "placement") == draw(3, {"combat"}, "placement")
+    assert draw(2, {"placement"}, "hit") == draw(3, {"placement"}, "hit")
+    assert draw(2, {"placement"}, "placement") != draw(3, {"placement"}, "placement")
