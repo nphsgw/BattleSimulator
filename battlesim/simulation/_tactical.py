@@ -708,9 +708,11 @@ def simulate_tactical(
         )
 
     team_results_list: list[TeamResult] = []
+    # Aggregate in stable-ID order so float sums do not depend on array position.
+    final = M[np.argsort(M["stable_id"], kind="stable")]
     for team in teams:
-        selector = (M["team"] == team) & (M["hp"] > 0)
-        positions = np.column_stack((M["x"][selector], M["y"][selector]))
+        selector = (final["team"] == team) & (final["hp"] > 0)
+        positions = np.column_stack((final["x"][selector], final["y"][selector]))
         dispersion = (
             0.0
             if positions.shape[0] < 2
@@ -724,8 +726,8 @@ def simulate_tactical(
                 team_id=int(team),
                 initial_units=initial_units[int(team)],
                 remaining_units=int(np.sum(selector)),
-                remaining_hp=float(np.sum(M["hp"][M["team"] == team])),
-                remaining_armor=float(np.sum(M["armor"][M["team"] == team])),
+                remaining_hp=float(np.sum(final["hp"][final["team"] == team])),
+                remaining_armor=float(np.sum(final["armor"][final["team"] == team])),
                 team_label=(
                     None if team_labels is None else team_labels.get(int(team))
                 ),

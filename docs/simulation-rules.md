@@ -84,6 +84,12 @@
   - `1.0` の結果は上記の経路を使わない場合も `1.1` の `scenario_id` /
     `trial_id` と一致しない(`rules.version` を含むため)。意図した区別である
   - `BattleRules.cover_hit_multiplier` を削除した(計算に使われていなかった)
+  - 同じ陣営・unit名・配置でAI(`init_ai` / `rolling_ai` / `decision_ai`)や
+    doctrine weightsだけが違うCompositeを登録順で入れ替えても、`scenario_id`、
+    unitの識別子と乱数キー、結果が変わらない。Compositeの正規順序は陣営、unit名、
+    明示配置、配置分布、AI、doctrine weights、unit数の順で決める。
+    チーム別のHP・armor合計と空間的分散は、stable ID順に集計する
+    (float32の加算順が配列位置に依存しないようにするため)
 
 ## Change Policy
 - シミュレーション結果が変わる変更は、実装前または同時にここを更新する

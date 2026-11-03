@@ -580,3 +580,65 @@ def test_team_label_exchange_does_not_change_outcome_for_new_doctrine_paths() ->
         assert plain.result_.ticks == swapped.result_.ticks, seed
         assert plain.result_.termination_reason == swapped.result_.termination_reason
         assert plain.result_.winner_team_ids == swapped.result_.winner_team_ids, seed
+
+
+# --- same-name groups that differ only in doctrine ------------------------------
+
+
+def _same_name_groups_battle(seed: int, *, swap: bool) -> bsm.Battle:
+    database = {
+        "Name": ["Red", "Blue"],
+        "Allegiance": ["A", "B"],
+        "HP": [30, 30],
+        "Armor": [0, 0],
+        "Damage": [8, 6],
+        "Accuracy": [70, 70],
+        "Miss": [10, 10],
+        "Movement Speed": [2, 1],
+        "Range": [4, 3],
+        "Attack Interval": [1, 1],
+        "Radius": [0.3, 0.3],
+    }
+    battle = bsm.Battle(
+        database,
+        bounds=(-10.0, 10.0, -10.0, 10.0),
+        use_tqdm=False,
+        seed=seed,
+        rules=bsm.BattleRules(max_ticks=30),
+    )
+    same_place = bsm.Sampling("uniform", -8, -2)
+    aggressive = bsm.Composite(
+        "Red", 2, pos_dist=same_place, init_ai="nearest", decision_ai="aggressive"
+    )
+    skirmisher = bsm.Composite(
+        "Red",
+        2,
+        pos_dist=same_place,
+        init_ai="close_weak",
+        rolling_ai="weakest",
+        decision_ai="hit_and_run",
+    )
+    blue = bsm.Composite("Blue", 3, pos_dist=bsm.Sampling("uniform", 2, 8))
+    battle.create_army(
+        [skirmisher, aggressive, blue] if swap else [aggressive, skirmisher, blue]
+    )
+    battle.simulate()
+    return battle
+
+
+def test_groups_differing_only_in_doctrine_are_order_independent() -> None:
+    """Claim: registration order is not an input even when two groups share team,
+    unit name and placement and differ only in AI / doctrine (docs/simulation-rules.md
+    Version History 1.1; docs/product-rules.md priority 1). Scenario ID, trial ID and
+    the whole result (including the event log) must be identical when the two
+    groups are registered in the opposite order, for seeds 0..5. Before the fix the
+    sort key ignored the AI fields and unit identities followed registration order.
+    """
+    for seed in range(6):
+        first = _same_name_groups_battle(seed, swap=False).result_
+        second = _same_name_groups_battle(seed, swap=True).result_
+        assert first is not None and second is not None
+
+        assert first.scenario_id == second.scenario_id, seed
+        assert first.trial_id == second.trial_id, seed
+        assert first == second, seed

@@ -224,6 +224,31 @@ class Battle:
         except TypeError:
             return np.asarray(sampling.sample(n))
 
+    def _canonical_group_order(self) -> list[int]:
+        """Group indices in an order that does not depend on registration order.
+
+        The key covers every Composite field that can change a result, so two groups
+        that compare equal here are interchangeable.
+        """
+        assert self._comps is not None
+        comps = self._comps
+
+        def key(index: int) -> tuple[Any, ...]:
+            comp = comps[index]
+            return (
+                str(self.db_.loc[comp.name.lower(), "Allegiance"]),
+                comp.name.casefold(),
+                comp.initial_positions or (),
+                repr(comp.pos),
+                comp.init_ai,
+                comp.rolling_ai,
+                comp.decision_ai,
+                comp.doctrine_weights,
+                comp.n,
+            )
+
+        return sorted(range(len(comps)), key=key)
+
     def _presim(
         self,
         streams: RandomStreams | None = None,
@@ -247,7 +272,17 @@ class Battle:
             "focus_fire": 5,
             "objective_priority": 6,
         }
-        occurrence: dict[tuple[int, str], int] = {}
+        # Unit identities (and therefore RNG keys and tie-breaks) are numbered in the
+        # canonical group order, never in registration order.
+        first_ordinals: dict[int, int] = {}
+        counts: dict[tuple[int, str], int] = {}
+        for group_index in self._canonical_group_order():
+            group_team = int(
+                self.db_.loc[self._unit_roster[group_index], "allegiance_int"]
+            )
+            group_key = (group_team, self._unit_roster[group_index])
+            first_ordinals[group_index] = counts.get(group_key, 0)
+            counts[group_key] = first_ordinals[group_index] + self._unit_n[group_index]
 
         # set initial values.
         for group, (u, n, start, end, comp) in enumerate(
@@ -277,8 +312,7 @@ class Battle:
             matrix["ai_func_index"][start:end] = decision_ai_map[comp.decision_ai]
             matrix["target_ai_func_index"][start:end] = target_ai_map[comp.rolling_ai]
             team = int(matrix["team"][start])
-            key = (team, u)
-            first_ordinal = occurrence.get(key, 0)
+            first_ordinal = first_ordinals[group]
             for offset, unit_index in enumerate(range(start, end)):
                 identity_text = f"{team}:{u}:{first_ordinal + offset}"
                 identity = identity_text.encode()
@@ -300,7 +334,6 @@ class Battle:
                     x, y = comp.initial_positions[offset]
                     matrix["x"][unit_index] = x
                     matrix["y"][unit_index] = y
-            occurrence[key] = first_ordinal + n
 
         # Preserve configured bounds, expanding only where positions fall outside.
         self._expand_bounds_to_M()
@@ -370,14 +403,8 @@ class Battle:
                     "decision_ai": comp.decision_ai,
                     "doctrine_weights": comp.doctrine_weights,
                 }
-                for comp in sorted(
-                    self._comps,
-                    key=lambda item: (
-                        str(self.db_.loc[item.name.lower(), "Allegiance"]),
-                        item.name.casefold(),
-                        item.initial_positions or (),
-                        repr(item.pos),
-                    ),
+                for comp in (
+                    self._comps[index] for index in self._canonical_group_order()
                 )
             ],
             "unit_stats": {
