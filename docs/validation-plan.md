@@ -22,6 +22,29 @@ reference Python kernelでは、200-unit battleを含む完全なテストスイ
 CIの初期性能予算を30秒とする。この予算を超えるdataset workloadでは、並列実行や
 kernel最適化を追加する前にbenchmarkを行う。
 
+### reference kernelの実測性能(2026-11-03)
+
+最適化の前に現状を記録する。単一run、プロファイラなしの壁時計時間であり、
+マシン負荷で変動する目安である(Python 3.14.4, NumPy 2.4.3, WSL2 Linux, 単一スレッド)。
+条件: 各陣営 n unit、位置は一様分布、`max_ticks=50`、`stalemate_ticks=50`、
+line_of_sight・collision・slope_movementは既定の有効、全unit同一能力。
+
+| 総unit数 | 実行tick | 合計(秒) | 1 tickあたり(ms) |
+|---|---|---|---|
+| 10 | 50 | 0.12 | 2.5 |
+| 20 | 50 | 0.37 | 7.3 |
+| 50 | 50 | 1.09 | 21.7 |
+| 100 | 50 | 3.36 | 67.2 |
+| 200 | 50 | 10.78 | 215.7 |
+
+- 1 tickあたりの時間はunit数のほぼ2乗で増える(10→200unitで約86倍)
+- 200 unit(各陣営100)をcProfileで見ると、約85%が `_resolve_collisions`
+  (unit対のPython二重ループ)である。次が `_height` と `_has_line_of_sight`
+- 外挿(未測定): 200 unitが100 tick続くと1 trial約22秒、1万trialで約60時間
+  (1 tick 0.216秒 x 100 tick x 10,000 trial)。大規模datasetを作る前に、
+  衝突判定の高速化または並列実行をbenchmarkとともに検討する
+- この記録は最適化の根拠であり、`collision=False` での性能は測っていない
+
 現在、外部calibration dataは利用できない。代理モデルの予測を現実世界の推定値と
 解釈する前に、明示的なcalibration dataset、provenance、測定誤差、許容parameter
 範囲、holdout基準を追加する。それまでは、代理モデルをrules version 1の
