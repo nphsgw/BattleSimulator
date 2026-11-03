@@ -211,7 +211,6 @@ class BattleScenario:
             line_of_sight=validated.rules.line_of_sight,
             collision=validated.rules.collision,
             slope_movement=validated.rules.slope_movement,
-            cover_hit_multiplier=validated.rules.cover_hit_multiplier,
             objectives=objectives,
             covers=covers,
         )

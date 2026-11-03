@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any, cast
 
+import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -59,6 +60,133 @@ def test_scenario_result_records_the_rules_version_constant() -> None:
 
     assert battle.result_ is not None
     assert battle.result_.rules_version == "1.0"
+
+
+def test_rules_cover_hit_multiplier_is_not_a_scenario_input() -> None:
+    """Claim: a setting that has no effect is rejected, not silently ignored.
+
+    Basis: docs/current-spec.md (Sampling section) and AGENTS.md (invalid input is
+    not silently corrected). Per-cover hit_multiplier is the only cover input.
+    """
+    scenario = valid_scenario()
+    scenario["rules"] = {"cover_hit_multiplier": 0.1}
+
+    with pytest.raises(ValidationError) as error:
+        bsm.BattleScenario.from_mapping(scenario)
+
+    assert error.value.errors()[0]["loc"] == ("rules", "cover_hit_multiplier")
+    assert error.value.errors()[0]["type"] == "extra_forbidden"
+
+
+@pytest.mark.parametrize("resolution", [0.0, -1.0, 1e-9, 9.9e-9])
+def test_terrain_resolution_below_terrain_minimum_is_rejected(
+    resolution: float,
+) -> None:
+    """Claim: the boundary uses the same 1e-8 floor as Terrain.res_.
+
+    Basis: docs/current-spec.md (Input Validation Examples). Rejection must happen
+    before the simulation starts, with the field location.
+    """
+    scenario = valid_scenario()
+    scenario["terrain_resolution"] = resolution
+
+    with pytest.raises(ValidationError) as error:
+        bsm.BattleScenario.from_mapping(scenario)
+
+    assert error.value.errors()[0]["loc"] == ("terrain_resolution",)
+
+
+def test_terrain_resolution_at_terrain_minimum_is_accepted() -> None:
+    scenario = valid_scenario()
+    scenario["terrain_resolution"] = 1e-8
+
+    assert bsm.BattleScenario.from_mapping(scenario).terrain_resolution == 1e-8
+
+
+def _army_with_distribution(
+    distribution: str, parameters: list[float]
+) -> dict[str, object]:
+    scenario = valid_scenario()
+    armies = cast(list[dict[str, object]], scenario["armies"])
+    armies[0]["position_distribution"] = distribution
+    armies[0]["position_parameters"] = parameters
+    return scenario
+
+
+@pytest.mark.parametrize(
+    ("distribution", "parameters"),
+    [
+        ("beta", [1.0]),
+        ("beta", [1.0, 2.0, 3.0]),
+        ("beta", [0.0, 1.0]),
+        ("beta", [1.0, -1.0]),
+        ("binomial", [10.0]),
+        ("binomial", [-1.0, 0.5]),
+        ("binomial", [1.5, 0.5]),
+        ("binomial", [3.0, 1.5]),
+        ("binomial", [3.0, -0.1]),
+        ("chisquare", []),
+        ("chisquare", [0.0]),
+        ("chisquare", [1.0, 2.0]),
+        ("exponential", [-1.0]),
+        ("exponential", [1.0, 2.0]),
+        ("laplace", [0.0, -1.0]),
+        ("lognormal", [0.0, -1.0]),
+        ("normal", [0.0, -1.0]),
+        ("normal", [0.0, 1.0, 2.0]),
+        ("uniform", [2.0, 1.0]),
+        ("uniform", [5.0]),
+        ("uniform", [0.0, 1.0, 2.0]),
+    ],
+)
+def test_position_parameters_are_checked_against_the_distribution(
+    distribution: str, parameters: list[float]
+) -> None:
+    """Claim: invalid distribution arguments are rejected before the run starts,
+    naming the army, instead of failing inside NumPy during sampling.
+
+    Basis: docs/current-spec.md (Sampling table). Expected values come from the
+    NumPy argument domains written out in that table, not from the validator.
+    """
+    with pytest.raises(ValidationError) as error:
+        bsm.BattleScenario.from_mapping(
+            _army_with_distribution(distribution, parameters)
+        )
+
+    assert error.value.errors()[0]["loc"][:2] == ("armies", 0)
+
+
+@pytest.mark.parametrize(
+    ("distribution", "parameters"),
+    [
+        ("beta", [2.0, 5.0]),
+        ("binomial", [10.0, 0.5]),
+        ("binomial", [0.0, 0.0]),
+        ("chisquare", [3.0]),
+        ("exponential", []),
+        ("exponential", [0.0]),
+        ("laplace", [1.0, 0.0]),
+        ("lognormal", [0.0, 0.0]),
+        ("normal", []),
+        ("normal", [1.0]),
+        ("normal", [0.0, 0.0]),
+        ("uniform", []),
+        ("uniform", [0.5]),
+        ("uniform", [1.0, 1.0]),
+        ("uniform", [0.0, 1.0]),
+    ],
+)
+def test_valid_position_parameters_are_accepted_and_sample(
+    distribution: str, parameters: list[float]
+) -> None:
+    scenario = bsm.BattleScenario.from_mapping(
+        _army_with_distribution(distribution, parameters)
+    )
+
+    assert scenario.armies[0].position_parameters == tuple(parameters)
+    # Every accepted combination must also be accepted by NumPy at run time.
+    sampling = bsm.Sampling(distribution, *parameters)
+    assert sampling.sample(3, rng=np.random.default_rng(0)).shape == (3,)
 
 
 @pytest.mark.parametrize(

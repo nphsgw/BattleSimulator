@@ -18,6 +18,8 @@ from pydantic import (
 PositiveInt = Annotated[StrictInt, Field(gt=0)]
 NonNegativeInt = Annotated[StrictInt, Field(ge=0)]
 PositiveFloat = Annotated[FiniteFloat, Field(gt=0)]
+# Same floor as Terrain.res_ so that the boundary and Terrain agree.
+TerrainResolution = Annotated[FiniteFloat, Field(ge=1e-8)]
 Probability = Annotated[FiniteFloat, Field(ge=0, le=1)]
 NonEmptyString = Annotated[StrictStr, Field(min_length=1)]
 
@@ -69,6 +71,50 @@ class UnitPositionInput(StrictInputModel):
     y: FiniteFloat
 
 
+def _check_position_parameters(distribution: str, values: list[float]) -> None:
+    """Reject NumPy-invalid arguments (see docs/current-spec.md, Sampling table)."""
+    count = len(values)
+    allowed = _POSITION_ARITY[distribution]
+    if count not in allowed:
+        expected = " or ".join(str(item) for item in allowed)
+        raise ValueError(
+            f"position_parameters for {distribution!r} must contain "
+            f"{expected} value(s), got {count}"
+        )
+    if distribution == "beta" and not all(value > 0 for value in values):
+        raise ValueError("beta position_parameters (a, b) must be positive")
+    if distribution == "binomial":
+        n, p = values
+        if n < 0 or n != int(n):
+            raise ValueError("binomial n must be a non-negative integer value")
+        if not 0 <= p <= 1:
+            raise ValueError("binomial p must be in [0, 1]")
+    if distribution == "chisquare" and values[0] <= 0:
+        raise ValueError("chisquare df must be positive")
+    if distribution == "exponential" and values and values[0] < 0:
+        raise ValueError("exponential scale must be non-negative")
+    if distribution in {"laplace", "lognormal", "normal"} and count == 2:
+        if values[1] < 0:
+            raise ValueError(f"{distribution} scale/sigma must be non-negative")
+    if distribution == "uniform":
+        low = values[0] if values else 0.0
+        high = values[1] if count == 2 else 1.0
+        if low > high:
+            raise ValueError("uniform low must not exceed high")
+
+
+_POSITION_ARITY: dict[str, tuple[int, ...]] = {
+    "beta": (2,),
+    "binomial": (2,),
+    "chisquare": (1,),
+    "exponential": (0, 1),
+    "laplace": (0, 1, 2),
+    "lognormal": (0, 1, 2),
+    "normal": (0, 1, 2),
+    "uniform": (0, 1, 2),
+}
+
+
 class BattleRulesInput(StrictInputModel):
     tick_seconds: PositiveFloat = 1.0
     max_ticks: PositiveInt = 100
@@ -77,7 +123,6 @@ class BattleRulesInput(StrictInputModel):
     line_of_sight: StrictBool = True
     collision: StrictBool = True
     slope_movement: StrictBool = True
-    cover_hit_multiplier: Probability = 0.6
     covers: list[CoverZoneInput] = Field(default_factory=list)
     objectives: list[ObjectiveZoneInput] = Field(default_factory=list)
 
@@ -99,6 +144,7 @@ class ArmySpecInput(StrictInputModel):
 
     @model_validator(mode="after")
     def validate_doctrine_weights(self) -> Self:
+        _check_position_parameters(self.position_distribution, self.position_parameters)
         if any(weight < 0 for weight in self.doctrine_weights):
             raise ValueError("doctrine_weights must be non-negative")
         if sum(self.doctrine_weights) <= 0:
@@ -120,7 +166,7 @@ class BattleScenarioInput(StrictInputModel):
         max_length=4,
     )
     terrain: TerrainForm | None = None
-    terrain_resolution: PositiveFloat = 0.1
+    terrain_resolution: TerrainResolution = 0.1
     seed: NonNegativeInt = 0
     family: NonEmptyString = "default"
     rules: BattleRulesInput = Field(default_factory=BattleRulesInput)

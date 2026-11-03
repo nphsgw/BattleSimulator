@@ -122,7 +122,7 @@ class Terrain:
         if not math.isfinite(r):
             raise ValueError("'res' must be finite")
         if r < 1e-8:
-            raise ValueError("'res' cannot be less than 0")
+            raise ValueError("'res' cannot be less than 1e-8")
         self._res = r
 
     @property

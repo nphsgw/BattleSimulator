@@ -145,6 +145,24 @@ NumPy の乱数分布をラップするクラス。
 - `sample(n, rng=None)` で長さ `n` の 1 次元配列を返す
 - `Composite` の初期座標生成に使う
 
+TOML scenarioの `position_parameters` は、シミュレーション開始前に分布ごとの
+引数の数と値域を検査し、違反は `armies[i]` の位置を示して拒否する
+(NumPyの引数順。省略した引数はNumPyの既定値になる):
+
+| 分布 | 引数 | 個数 | 値域 |
+|---|---|---|---|
+| `beta` | a, b | 2 | a > 0, b > 0 |
+| `binomial` | n, p | 2 | n は 0 以上の整数値, 0 <= p <= 1 |
+| `chisquare` | df | 1 | df > 0 |
+| `exponential` | scale | 0..1 | scale >= 0 |
+| `laplace` | loc, scale | 0..2 | scale >= 0 |
+| `lognormal` | mean, sigma | 0..2 | sigma >= 0 |
+| `normal` | loc, scale | 0..2 | scale >= 0 |
+| `uniform` | low, high | 0..2 | low <= high (high を省略した場合は 1.0) |
+
+`rules.cover_hit_multiplier` はTOML scenarioの入力に存在しない(未知キーとして拒否する)。
+命中率補正は各 `covers[i].hit_multiplier` だけが決める。
+
 ### `Terrain`
 戦場の範囲、解像度、高さマップ、描画方法を表すクラス。
 
@@ -634,7 +652,8 @@ UI は戦闘ロジックや描画ロジックを実装せず、`BattleScenario` 
 - `create_army()` は `Composite` の list / tuple 以外を拒否する
 - `create_army()` は空の構成、1 未満の unit 数、データベースにない unit 名、
   未対応の `init_ai`, `rolling_ai`, `decision_ai` を拒否する
-- `Terrain.res_` は `float` で、極小値未満は拒否する
+- `Terrain.res_` は `float` で、`1e-8` 未満は拒否する。TOML scenarioの
+  `terrain_resolution` も同じ下限(`1e-8` 以上)で開始前に拒否する
 - ユニットデータには必須列がそろっている必要がある
 - unit 名は空でなく、大文字小文字を無視して一意である必要がある
 - unit 数値列は有限の数値である必要がある
