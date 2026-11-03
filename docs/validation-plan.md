@@ -47,9 +47,25 @@ line_of_sight・collision・slope_movementは既定の有効、全unit同一能�
 - 1 tickあたりの時間はunit数のほぼ2乗で増える(10→200unitで約86倍)
 - 200 unit(各陣営100)をcProfileで見ると、約85%が `_resolve_collisions`
   (unit対のPython二重ループ)である。次が `_height` と `_has_line_of_sight`
-- 外挿(未測定): 200 unitが100 tick続くと1 trial約22秒、1万trialで約60時間
-  (1 tick 0.216秒 x 100 tick x 10,000 trial)。大規模datasetを作る前に、
-  衝突判定の高速化または並列実行をbenchmarkとともに検討する
+- 外挿(最適化前、未測定): 200 unitが100 tick続くと1 trial約22秒、1万trialで約60時間
+  (1 tick 0.216秒 x 100 tick x 10,000 trial)
+
+衝突解決の最適化後(同じ条件・同じマシン。結果は最適化前とビット単位で同一):
+
+| 総unit数 | 実行tick | 合計(秒) | 1 tickあたり(ms) |
+|---|---|---|---|
+| 10 | 50 | 0.11 | 2.2 |
+| 20 | 50 | 0.20 | 4.0 |
+| 50 | 50 | 0.44 | 8.8 |
+| 100 | 50 | 0.87 | 17.4 |
+| 200 | 50 | 2.01 | 40.2 |
+
+- 200 unitで約5.4倍になった。`_resolve_collisions` は、衝突・重なりが起こり得ない組を
+  ベクトル演算で除き、残る組に元のスカラー式を元の順序で適用する。結果が変わらないことは、
+  元の実装を参照として残した `tests/test_collision_equivalence.py` で検査する
+- 最適化後の200 unitプロファイルでは、`_height` と `_has_line_of_sight` が支配的で、
+  衝突解決は全体の約13%である。外挿(未測定): 200 unitが100 tick続くと1 trial約4秒、
+  1万trialで約11時間。次の高速化は、地形の高さ参照とLOS標本化が対象になる
 - この記録は最適化の根拠であり、`collision=False` での性能は測っていない
 
 現在、外部calibration dataは利用できない。代理モデルの予測を現実世界の推定値と
