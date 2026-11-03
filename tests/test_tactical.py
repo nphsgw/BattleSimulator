@@ -847,3 +847,68 @@ def test_battle_rules_reject_a_version_other_than_the_code_constant():
             assert "version" in str(error)
         else:
             raise AssertionError(f"version {bad!r} was accepted")
+
+
+def _stochastic_baseline_results(seeds: int) -> list:
+    database = {
+        "Name": ["Red", "Blue"],
+        "Allegiance": ["A", "B"],
+        "HP": [30, 30],
+        "Armor": [0, 0],
+        "Damage": [10, 10],
+        "Accuracy": [60, 60],
+        "Miss": [20, 20],
+        "Movement Speed": [1, 1],
+        "Range": [3, 3],
+        "Attack Interval": [1, 1],
+        "Radius": [0.3, 0.3],
+    }
+    results = []
+    for seed in range(seeds):
+        battle = bsm.Battle(
+            database,
+            bounds=(-10.0, 10.0, -10.0, 10.0),
+            use_tqdm=False,
+            seed=seed,
+            rules=bsm.BattleRules(max_ticks=40),
+        )
+        battle.create_army(
+            [
+                bsm.Composite("Red", 3, pos_dist=bsm.Sampling("uniform", -8, -2)),
+                bsm.Composite("Blue", 3, pos_dist=bsm.Sampling("uniform", 2, 8)),
+            ]
+        )
+        battle.simulate()
+        assert battle.result_ is not None
+        results.append(battle.result_)
+    return results
+
+
+def test_tactical_v1_stochastic_baseline_distribution():
+    """Change detector for a non-degenerate scenario (3v3 symmetric units, random
+    placement and hits). 32 fixed seeds (0..31); win/undecided/termination counts
+    must match exactly, mean_ticks within np.isclose defaults. Complements the
+    duel baseline, whose placement is fixed. Not evidence of tactical validity
+    (docs/validation-plan.md). If the rules intentionally change, bump
+    RULES_VERSION and regenerate tests/baselines/tactical-v1-stochastic.json.
+    """
+    baseline_path = Path(__file__).parent / "baselines" / "tactical-v1-stochastic.json"
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    assert baseline["rules_version"] == RULES_VERSION
+    results = _stochastic_baseline_results(baseline["seeds"])
+
+    # The scenario must stay informative: both teams win, several end reasons and
+    # many distinct durations. Guards against the baseline degenerating again.
+    assert {result.winner_team_ids for result in results} >= {(0,), (1,), ()}
+    assert len({result.termination_reason for result in results}) >= 3
+    assert len({result.ticks for result in results}) >= 8
+
+    assert sum(0 in r.winner_team_ids for r in results) == baseline["team_0_wins"]
+    assert sum(1 in r.winner_team_ids for r in results) == baseline["team_1_wins"]
+    assert sum(not r.decided for r in results) == baseline["undecided"]
+    reasons: dict[str, int] = {}
+    for result in results:
+        key = result.termination_reason.value
+        reasons[key] = reasons.get(key, 0) + 1
+    assert reasons == baseline["termination_reasons"]
+    assert np.isclose(np.mean([r.ticks for r in results]), baseline["mean_ticks"])
