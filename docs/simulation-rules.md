@@ -90,6 +90,14 @@
     明示配置、配置分布、AI、doctrine weights、unit数の順で決める。
     チーム別のHP・armor合計と空間的分散は、stable ID順に集計する
     (float32の加算順が配列位置に依存しないようにするため)
+  - 重なりの補正(soft separation)は、unit対をstable ID順に訪れて加算する。
+    密集配置で1 unitが複数と同時に重なるとき、加算順が配列位置(登録順)に依存して
+    1 ulp単位で位置が変わっていたため、`move` イベントの順序、陣営別の移動量合計、
+    `scenario_features` の平均もstable ID順に計算する。結果の差は浮動小数点の丸めのみ
+  - 初期ターゲット選択の同点許容差を、`numpy.isclose` の既定値(相対 `1e-5`)から
+    戦闘中の再選択と同じ相対 `1e-7`・絶対 `1e-9` に揃えた
+  - 開発中、`1.1` へ更新する前のコミット(e04e522〜d0a9521)は `1.0` を名乗りつつ
+    `hit_and_run` と初期ターゲットが `1.1` の意味だった。外部datasetは無いため影響しない
 
 ## Change Policy
 - シミュレーション結果が変わる変更は、実装前または同時にここを更新する
@@ -107,6 +115,7 @@
 - `elimination`: 生存陣営が1つになった
 - `stalemate`: HP、armor、位置、objective progress に変化が無い連続tick数が
   `stalemate_ticks` 以上になった(ちょうど `stalemate_ticks` tickで成立する)
+- `timeout`: `max_ticks` に達した
 - 同じ tick で複数の条件を満たす場合は、上の列挙順(`objective` が最優先、
   `timeout` が最後)で判定する
 - winner は team ID の tuple とする。未決着・相打ちは空、同tickに別objectiveを

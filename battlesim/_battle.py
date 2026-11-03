@@ -238,7 +238,7 @@ class Battle:
             return (
                 str(self.db_.loc[comp.name.lower(), "Allegiance"]),
                 comp.name.casefold(),
-                comp.initial_positions or (),
+                tuple(tuple(position) for position in comp.initial_positions or ()),
                 repr(comp.pos),
                 comp.init_ai,
                 comp.rolling_ai,
@@ -455,7 +455,12 @@ class Battle:
         return hashlib.sha256(canonical.encode()).hexdigest()
 
     def _scenario_features(self, matrix: np.ndarray, rules: BattleRules) -> dict:
-        """Fixed-length numeric inputs for the first surrogate representation."""
+        """Fixed-length numeric inputs for the first surrogate representation.
+
+        Means are taken in stable-ID order so float32 sums do not depend on the
+        array position (registration order).
+        """
+        matrix = matrix[np.argsort(matrix["stable_id"], kind="stable")]
         return {
             "unit_count": int(matrix.shape[0]),
             "team_count": int(np.unique(matrix["team"]).shape[0]),

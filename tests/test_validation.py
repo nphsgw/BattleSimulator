@@ -9,6 +9,7 @@ the dataset export itself.
 from __future__ import annotations
 
 import dataclasses
+from typing import Any
 
 import battlesim as bsm
 from battlesim.contracts import BattleResult
@@ -85,22 +86,24 @@ def test_survivor_count_outside_bounds_is_reported() -> None:
         assert _codes([corrupted]) == ["invalid_survivor_count"], bad
 
 
-def test_values_exactly_on_the_boundaries_are_valid() -> None:
+def test_boundary_values_are_valid_one_field_at_a_time() -> None:
     """Claim: 0 survivors, all survivors and zero-valued measurements are legal, so
-    the detectors are not stricter than the documented bounds.
+    the detectors are not stricter than the documented bounds. Each boundary is
+    changed on its own so the test does not pin any combination of fields as valid.
     """
     result = _result()
     team = result.teams[0]
-    for remaining in (0, team.initial_units):
-        edge = dataclasses.replace(
-            team,
-            remaining_units=remaining,
-            remaining_hp=0.0,
-            remaining_armor=0.0,
-            damage_dealt=0.0,
-            damage_received=0.0,
-            movement=0.0,
-        )
-        edge_result = dataclasses.replace(result, teams=(edge, *result.teams[1:]))
+    edits: list[dict[str, Any]] = [
+        {"remaining_units": 0},
+        {"remaining_units": team.initial_units},
+        {"remaining_hp": 0.0},
+        {"remaining_armor": 0.0},
+        {"damage_dealt": 0.0},
+        {"damage_received": 0.0},
+        {"movement": 0.0},
+    ]
+    for edit in edits:
+        edited = dataclasses.replace(team, **edit)
+        edited_result = dataclasses.replace(result, teams=(edited, *result.teams[1:]))
 
-        assert _codes([edge_result]) == [], remaining
+        assert _codes([edited_result]) == [], edit

@@ -28,7 +28,7 @@
 本書は、BattleSimulator を用いて検証する研究の背景、問題設定、研究質問、
 仮説、および主張範囲を定める。
 
-本研究の第一段階では、BattleSimulator rules version 1.0 を実験対象となる
+本研究の第一段階では、BattleSimulator rules version 1.1 を実験対象となる
 確率的シミュレーターとして扱う。現実の戦闘を予測するモデルとしてではなく、
 空間的な多主体相互作用を含む、再現可能で監査可能なベンチマーク環境として
 使用する。
@@ -118,7 +118,7 @@ predict-then-optimize や decision-focused learning とも共通する[2, 3]。
 - cover の価値
 - objective への到達性または占有価値
 
-`docs/simulation-rules.md` の rules version 1.0 では、移動補正は
+`docs/simulation-rules.md` の rules version 1.1 では、移動補正は
 「移動元から移動先への標高勾配」から計算され、上りの場合だけ
 `1 / (1 + rise)` を移動量へ掛ける**方向依存(異方性)の量**である。したがって
 移動容易度を 1 チャネルの per-cell スカラー場として表現すると、この非対称性を
@@ -164,7 +164,7 @@ y = S(x, t, \xi)
 
 最適化に用いる真の目的関数は、目的量の型ごとに次のとおり定義する。
 
-`rules version 1.0` の `winner_team_ids` は、0 個(未決着)から複数個(同 tick
+`rules version 1.1` の `winner_team_ids` は、0 個(未決着)から複数個(同 tick
 複数 objective 達成)までを取りうる team ID の tuple であり、終了理由は
 `elimination`、`mutual_destruction`、`timeout`、`stalemate` の 4 種である。
 `docs/dataset-contract.md` は "Timeout and stalemate remain separate labels
@@ -732,7 +732,7 @@ scenario family 単位のデータ分割を備えている。このため、真�
 
 上記 12.2 の追加(離散配置グリッド、実行可能制約、地形介入の派生定義、
 hold-out seed 管理)は、AGENTS.md が定める「戦闘ロジックと可視化の変更は
-分離する」方針に沿って、**`rules version 1.0` の戦闘意味論(移動、射程、
+分離する」方針に沿って、**`rules version 1.1` の戦闘意味論(移動、射程、
 命中、damage、終了条件)を変更しない**データ表現・実験基盤の拡張として実装する。
 これらの追加が意図せず既存 baseline の分布を動かす場合は、
 `docs/simulation-rules.md` の Change Policy に従って rules version を
@@ -741,7 +741,7 @@ hold-out seed 管理)は、AGENTS.md が定める「戦闘ロジックと可視�
 ## 13. 主張範囲と妥当性上の制約
 
 外部の実測データによる calibration がない間、代理モデルは BattleSimulator
-`rules version 1.0` の emulator と位置づける。研究結果から、現実の戦闘、群集、
+`rules version 1.1` の emulator と位置づける。研究結果から、現実の戦闘、群集、
 ロボット群に対する直接的な予測妥当性は主張しない。
 
 第一段階で主張できる範囲は、次の内容に限定する。

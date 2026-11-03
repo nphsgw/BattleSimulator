@@ -123,6 +123,8 @@
 
 注意:
 - `init_ai`, `rolling_ai`, `decision_ai`, `pos` はすべて戦闘処理へ使用される
+- `pos_dist` に独自のsamplerを渡す場合、その `repr()` は実行ごとに同じ文字列を返す
+  (メモリアドレスを含まない)必要がある。`scenario_id` とCompositeの正規順序に使うため
 - TOML scenario経由では、未対応のAI名と分布名はシミュレーション開始前に拒否される
 - TOML scenarioの `rules` は `version` を受け付けない(未知キーとして拒否する)。
   結果の `rules_version` は実行したルールを表す来歴であり、入力で指定できる値に

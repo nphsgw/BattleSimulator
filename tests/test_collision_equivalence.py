@@ -104,8 +104,10 @@ def _case(rng: np.random.Generator, n: int, spread: float, speed: float):
 
 
 def test_optimised_resolver_is_bit_identical_to_the_reference():
-    """300 seeded random states from sparse to very crowded, including units that
-    start overlapping and inactive (dead) units. Seeds 0..299, n in 2..40.
+    """300 random states drawn in sequence from numpy `default_rng(12345)`, from
+    sparse to very crowded, including units that start overlapping and inactive
+    (dead) units; n in 2..40. Random states rarely sit exactly on the pruning
+    threshold; that boundary has its own test below.
     """
     rng = np.random.default_rng(12345)
     for index in range(300):
@@ -123,8 +125,10 @@ def test_optimised_resolver_is_bit_identical_to_the_reference():
 
 
 def test_optimised_resolver_matches_on_coincident_and_touching_units():
-    """Edge cases the pruning must not skip: identical positions (direction taken
-    from the stable-ID hash), exactly touching circles, and zero velocity.
+    """Sanity cases for degenerate geometry: identical positions (direction taken
+    from the stable-ID hash), exactly touching circles and zero velocity must match
+    the reference. Touching circles are skipped by both versions, so this does not
+    by itself exercise the pruning.
     """
     start = np.array([[2.0, 2.0], [2.0, 2.0], [3.0, 2.0], [5.0, 5.0]])
     proposed = start.copy()
@@ -137,3 +141,40 @@ def test_optimised_resolver_matches_on_coincident_and_touching_units():
     actual = _resolve_collisions(start, proposed, radii, ids, bounds, active)
 
     assert np.array_equal(expected, actual)
+
+
+def _head_on_pair(gap_to_contact: float, relative_speed: float = 2.0):
+    """Two units on a line; the right one closes in so that
+    |relative position| - |relative displacement| = minimum + gap_to_contact.
+    gap_to_contact < 0 means contact before the end of the tick, 0 exactly at the
+    end, > 0 no contact. Radii 0.5 + 0.5 give minimum 1.0 (exact in binary).
+    """
+    distance = 1.0 + relative_speed + gap_to_contact
+    start = np.array([[0.0, 0.0], [distance, 0.0]])
+    proposed = np.array([[0.0, 0.0], [distance - relative_speed, 0.0]])
+    return start, proposed
+
+
+def test_pruning_keeps_pairs_that_touch_exactly_at_the_pruning_threshold():
+    """Claim: pairs whose contact time is at the very end of the tick, or just
+    inside it, are never dropped by the pruning (the optimised result equals the
+    reference bit for bit), on both sides of the threshold by 1e-9..1e-1.
+    Rejects a pruning slack that is too tight (e.g. `gap <= minimum - 1e-2`).
+    """
+    radii = np.array([0.5, 0.5])
+    ids = np.array([1, 2], dtype=np.uint64)
+    active = np.array([True, True])
+    bounds = (-50.0, 50.0, -50.0, 50.0)
+    stopped = 0
+    for offset in (-1e-1, -1e-2, -1e-3, -1e-6, -1e-9, 0.0, 1e-9, 1e-6, 1e-3, 1e-2):
+        start, proposed = _head_on_pair(offset)
+
+        expected = reference_resolve_collisions(
+            start, proposed, radii, ids, bounds, active
+        )
+        actual = _resolve_collisions(start, proposed, radii, ids, bounds, active)
+
+        assert np.array_equal(expected, actual), offset
+        stopped += int(not np.array_equal(expected, proposed))
+    # Guard: the cases must really include pairs the resolver acts on.
+    assert stopped >= 4

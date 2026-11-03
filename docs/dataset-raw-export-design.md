@@ -75,11 +75,11 @@
   unit DBの**行の並び**で決まる。DBの行順を変えるとチームIDが入れ替わる。
   生データの出力順をteam IDに依存させるなら、この規則を契約に明記するか、
   ラベル順など順序に依存しないキーを使うかを決める。
-- **`_scenario_id` の Composite ソートキー**
-  ([battlesim/_battle.py](../battlesim/_battle.py))に `init_ai` / `rolling_ai` /
-  `decision_ai` が入っていない。同じunit名・配置・分布でdoctrineだけが違うCompositeが
-  2つあると、payloadの並びが登録順に依存する可能性がある(要確認。
-  正規化scenario JSONを出力するなら、この並びの決定性が直接影響する)。
+- **Compositeの正規順序**: `_scenario_id` と unit識別子の序数は
+  `Battle._canonical_group_order()` ([battlesim/_battle.py](../battlesim/_battle.py))で
+  決まる(陣営、unit名、明示配置、配置分布、AI、doctrine weights、unit数)。解決済み。
+  正規化scenario JSONを出力するときは、同じ順序を使うこと。
+  なお、独自の `PositionSampler` は `repr()` が実行ごとに同じ文字列を返す必要がある。
 - 地形の再現: `Terrain.generate(rng=streams.generator("terrain"))` で生成される。
   生成関数やnoiseのパラメータがscenario JSONに十分入っているか確認する。
 - `Battle.simulate_k()` / `run_batch()` で、trialごとにresolved配置と地形を
@@ -107,5 +107,5 @@
 
 - 特徴量(集約・正規化・ラベル対称化・自陣営と相手陣営の相対表現)の設計。
 - 離散配置グリッドや配置可能セル集合(`research-background` §12.2 の別項目)。
-- 衝突判定の高速化。ただし200 unitで1 tickが約0.22秒かかるため、大規模dataset生成の
-  前には別途検討が必要(`docs/validation-plan.md` の実測性能を参照)。
+- 地形参照とLOSの高速化。衝突解決は最適化済みで、200 unitの1 tickは約0.04秒
+  (`docs/validation-plan.md` の実測性能を参照)。大規模dataset生成の前に再度検討する。

@@ -16,8 +16,9 @@ Rules version 1は、決定論的検査、metamorphic検査、統計検査、性
 
 baselineは2種ある。`tactical-v1.json` は配置固定のduel(32 seed。B1側の射撃を
 ほとんど通さないため範囲が狭い)、`tactical-v1-stochastic.json` は対称な3v3
-(各陣営 `Red`/`Blue`、HP 30、damage 10、accuracy 60、miss 20、range 3、speed 1、
-radius 0.3、一様配置 [-8,-2]/[2,8]、`max_ticks=40`、seed 0..31)である。
+(`Red`(陣営A)3体と `Blue`(陣営B)3体、HP 30、damage 10、accuracy 60、miss 20、range 3、
+speed 1、radius 0.3、bounds (-10,10,-10,10)、一様配置 [-8,-2]/[2,8]、`max_ticks=40`、
+seed 0..31)である。
 `tactical-v1-stochastic.json` のseed 0..31は、対称なscenarioなのに team 0 が7勝、team 1 が14勝
 (未決着11)である。同じscenarioを400 seed (0..399) で実行すると team 0 が141勝、team 1 が
 169勝、未決着90で、両側二項検定 p=0.125 (勝敗が決した310件を対象)となり、有意な順序・
@@ -54,7 +55,9 @@ line_of_sight・collision・slope_movementは既定の有効、全unit同一能�
 - 外挿(最適化前、未測定): 200 unitが100 tick続くと1 trial約22秒、1万trialで約60時間
   (1 tick 0.216秒 x 100 tick x 10,000 trial)
 
-衝突解決の最適化後(同じ条件・同じマシン。結果は最適化前とビット単位で同一):
+衝突解決の最適化後(同じ条件・同じマシン。結果は最適化前とビット単位で同一。ただし相対変位が1 tickあたり約 `1e6` 未満の範囲で、
+それを超えると元の二重ループ自体が `b*b - 4ac` の桁落ちで不安定になり、枝刈り版と
+食い違うことがある):
 
 | 総unit数 | 実行tick | 合計(秒) | 1 tickあたり(ms) |
 |---|---|---|---|

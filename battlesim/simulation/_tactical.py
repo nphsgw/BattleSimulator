@@ -230,7 +230,9 @@ def _resolve_collisions(
     pair_minimum = (radii[pair_left] + radii[pair_right]).astype(np.float64)
 
     # |relative position| - |relative displacement| > minimum  =>  no contact in
-    # [0, 1]. The 1e-6 slack is far above float rounding, so no pair is lost.
+    # [0, 1]. The 1e-6 slack is far above float rounding for relative displacements
+    # below ~1e6 per tick; beyond that the unpruned loop itself is numerically
+    # unreliable (cancellation in b*b - 4ac), see docs/validation-plan.md.
     gap = np.hypot(*(start[pair_right] - start[pair_left]).T) - np.hypot(
         *(velocities[pair_right] - velocities[pair_left]).T
     )
@@ -291,6 +293,34 @@ def _resolve_collisions(
         if not has_overlap:
             break
     return resolved
+
+
+def _resolve_collisions_in_stable_order(
+    start: np.ndarray,
+    proposed: np.ndarray,
+    radii: np.ndarray,
+    stable_ids: np.ndarray,
+    bounds: tuple[float, float, float, float],
+    active: np.ndarray,
+) -> np.ndarray:
+    """`_resolve_collisions` with units taken in stable-ID order.
+
+    The overlap corrections are floating-point sums over unit pairs, so their
+    result depends on the order the pairs are visited. Visiting them in stable-ID
+    order keeps the outcome independent of array position (registration order).
+    """
+    order = np.argsort(stable_ids, kind="stable")
+    inverse = np.empty_like(order)
+    inverse[order] = np.arange(order.size)
+    resolved = _resolve_collisions(
+        start[order],
+        proposed[order],
+        radii[order],
+        stable_ids[order],
+        bounds,
+        active[order],
+    )
+    return resolved[inverse]
 
 
 def _make_frame(M: np.ndarray, terrain) -> np.ndarray:
@@ -507,7 +537,7 @@ def simulate_tactical(
         proposed[:, 0] = np.clip(proposed[:, 0], terrain.bounds_[0], terrain.bounds_[1])
         proposed[:, 1] = np.clip(proposed[:, 1], terrain.bounds_[2], terrain.bounds_[3])
         if rules.collision:
-            proposed = _resolve_collisions(
+            proposed = _resolve_collisions_in_stable_order(
                 starting_positions,
                 proposed,
                 snapshot["radius"],

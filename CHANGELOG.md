@@ -12,6 +12,13 @@ All notable changes to this project will be documented in this file.
   (unknown keys), and validate `position_parameters` per distribution and
   `terrain_resolution >= 1e-8` before running.
 - `BattleRules` rejects any `version` other than the code constant.
+- `ArmySpec` now validates `position_parameters` per distribution (e.g. a
+  fractional binomial `n`), like the TOML boundary.
+- Registration order no longer affects `scenario_id`, unit identities, results or
+  `scenario_features`, including groups that differ only in AI/doctrine and crowded
+  layouts (collision corrections and aggregate sums run in stable-ID order).
+- The reference kernel's collision resolution is about 5x faster at 200 units
+  (results are bit-identical to the unpruned loop for ordinary speeds).
 
 ### Removed
 - `BattleRules.cover_hit_multiplier` (it never affected results; use per-cover

@@ -735,7 +735,7 @@ def test_equal_distance_target_tie_break_uses_stable_id_not_array_order():
     """Claim: equidistant enemies are tie-broken by stable ID
     (docs/simulation-rules.md). Enemy IDs appear in the array as [30, 20] and as
     [20, 30]: both must choose 20, so neither first-in-array nor last-in-array
-    (nor a reversed registration order) can produce the answer by accident.
+    can produce the answer by accident.
     """
     for enemy_ids in ([30, 20], [20, 30]):
         matrix = bsm.Battle._generate_M(3)

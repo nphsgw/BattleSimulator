@@ -515,3 +515,25 @@ def test_army_spec_rejects_a_fractional_binomial_trial_count() -> None:
             position_distribution="binomial",
             position_parameters=(2.5, 0.5),
         )
+
+
+@pytest.mark.parametrize(
+    ("distribution", "parameters"),
+    [("beta", (2.0, 5.0)), ("binomial", (10.0, 0.5)), ("chisquare", (3.0,))],
+)
+def test_army_spec_accepts_valid_arguments_for_the_distributions_that_need_them(
+    distribution: str, parameters: tuple[float, ...]
+) -> None:
+    """The property test above rarely draws valid beta/binomial arguments, so the
+    acceptance side is pinned here. Non-goal: `ArmySpec` accepts `True` as a number
+    (a Python bool is an int); bool/number confusion is rejected only at the
+    external TOML/mapping boundary (docs/implementation-rules.md).
+    """
+    spec = bsm.ArmySpec(
+        name="Clone Trooper",
+        count=1,
+        position_distribution=distribution,
+        position_parameters=parameters,
+    )
+
+    assert spec.position_parameters == parameters

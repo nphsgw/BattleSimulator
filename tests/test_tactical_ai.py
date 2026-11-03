@@ -11,6 +11,7 @@ statistical behaviour of doctrines.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import numpy as np
@@ -569,8 +570,8 @@ def test_registration_order_does_not_change_results_for_new_doctrine_paths() -> 
 
 def test_team_label_exchange_does_not_change_outcome_for_new_doctrine_paths() -> None:
     """Claim: swapping the team labels (not the unit stats) does not change ticks,
-    termination reason or winner IDs, on the same rules-1.1 paths, for seeds 0..7.
-    Non-goal: which label wins (covered by the label test in test_tactical.py).
+    termination, winners, the event log or the team results (apart from the labels,
+    which must differ), on the same rules-1.1 paths, for seeds 0..7.
     """
     for seed in range(8):
         plain = _doctrine_battle(seed, reverse_registration=False, swap_labels=False)
@@ -580,6 +581,15 @@ def test_team_label_exchange_does_not_change_outcome_for_new_doctrine_paths() ->
         assert plain.result_.ticks == swapped.result_.ticks, seed
         assert plain.result_.termination_reason == swapped.result_.termination_reason
         assert plain.result_.winner_team_ids == swapped.result_.winner_team_ids, seed
+        assert plain.result_.events == swapped.result_.events, seed
+        assert [
+            dataclasses.replace(team, team_label=None) for team in plain.result_.teams
+        ] == [
+            dataclasses.replace(team, team_label=None) for team in swapped.result_.teams
+        ], seed
+        assert [team.team_label for team in plain.result_.teams] != [
+            team.team_label for team in swapped.result_.teams
+        ], seed
 
 
 # --- same-name groups that differ only in doctrine ------------------------------
@@ -642,3 +652,164 @@ def test_groups_differing_only_in_doctrine_are_order_independent() -> None:
         assert first.scenario_id == second.scenario_id, seed
         assert first.trial_id == second.trial_id, seed
         assert first == second, seed
+
+
+# --- crowded layouts: several simultaneous overlaps per unit --------------------
+
+
+def _crowded_battle(seed: int, order: tuple[int, ...]) -> bsm.Battle:
+    """Four groups (two share team A) packed so units overlap several others."""
+    database = {
+        "Name": ["Red", "Green", "Blue", "Gold"],
+        "Allegiance": ["A", "A", "B", "B"],
+        "HP": [60, 50, 70, 40],
+        "Armor": [0, 5, 0, 0],
+        "Damage": [3, 4, 3, 5],
+        "Accuracy": [60, 60, 60, 60],
+        "Miss": [10, 10, 10, 10],
+        "Movement Speed": [1.0, 1.5, 1.0, 2.0],
+        "Range": [1.5, 1.5, 1.5, 2.0],
+        "Attack Interval": [1, 1, 1, 1],
+        "Radius": [0.3, 0.45, 0.35, 0.25],
+    }
+    battle = bsm.Battle(
+        database,
+        bounds=(-10.0, 10.0, -10.0, 10.0),
+        use_tqdm=False,
+        seed=seed,
+        rules=bsm.BattleRules(max_ticks=25),
+    )
+    groups = [
+        bsm.Composite("Red", 5, pos_dist=bsm.Sampling("uniform", -3, -1)),
+        bsm.Composite(
+            "Green",
+            5,
+            pos_dist=bsm.Sampling("uniform", -3, -1),
+            decision_ai="hit_and_run",
+            doctrine_weights=(0.5, 0.1, 0.3, 0.1),
+        ),
+        bsm.Composite("Blue", 6, pos_dist=bsm.Sampling("uniform", 1, 3)),
+        bsm.Composite(
+            "Gold", 4, pos_dist=bsm.Sampling("uniform", 1, 3), rolling_ai="weakest"
+        ),
+    ]
+    battle.create_army([groups[index] for index in order])
+    battle.simulate()
+    return battle
+
+
+def test_crowded_layouts_are_independent_of_registration_order() -> None:
+    """Claim (docs/model-contract.md, docs/product-rules.md priority 1): with several
+    simultaneous overlaps per unit, the whole result - events, team results and the
+    exported scenario features - is identical for every registration order. Four
+    groups with different radii and doctrine weights, orders (0,1,2,3), (3,2,1,0),
+    (1,3,0,2), seeds 0..5. Rejects float sums taken in array order, in collision
+    corrections and in the scenario feature means alike.
+    """
+    for seed in range(6):
+        reference = _crowded_battle(seed, (0, 1, 2, 3)).result_
+        assert reference is not None
+        for order in ((3, 2, 1, 0), (1, 3, 0, 2)):
+            other = _crowded_battle(seed, order).result_
+            assert other is not None
+
+            assert other.scenario_id == reference.scenario_id, (seed, order)
+            assert other.events == reference.events, (seed, order)
+            assert other.teams == reference.teams, (seed, order)
+            assert other.scenario_features == reference.scenario_features, (
+                seed,
+                order,
+            )
+
+
+# --- tie tolerance: both selection paths, both sides of the boundary -------------
+
+# Squared distances from an actor at (5, 5), as float32 scores (found by searching
+# adjacent float32 values): NEAR_A scores 3.999998092651367, NEAR_B scores
+# 3.9999983310699463, one float32 step (6e-8 relative) higher. NEAR_A is strictly
+# nearer, but within the documented tie tolerance (relative 1e-7).
+NEAR_A = (6.999999523162842, 5.0)
+NEAR_B = (3.000000476837158, 4.999402046203613)
+
+
+def _reselected_target(first: tuple[float, float], second: tuple[float, float]) -> int:
+    """Run one tick; return the stable ID unit 10 picks among enemies 20 and 30
+    placed at `first` / `second` (enemy 20 is the lower stable ID)."""
+    matrix = build(
+        [
+            unit(10, 0, 5, target_ai_func_index=NEAREST),
+            unit(20, 1, first[0], y=first[1]),
+            unit(30, 1, second[0], y=second[1]),
+        ]
+    )
+    return chosen_target(run(matrix), 10)
+
+
+def test_reselection_treats_float_adjacent_scores_as_a_tie_decided_by_stable_id() -> (
+    None
+):
+    """Claim (docs/simulation-rules.md): scores within relative 1e-7 are tied and
+    the lower stable ID wins. NEAR_A is strictly nearer than NEAR_B but tied with
+    it, so unit 20 is chosen whichever of the two positions it stands on (this
+    includes the layout where 20 is the farther one). Rejects strict equality.
+    """
+    assert _reselected_target(NEAR_B, NEAR_A) == 20
+    assert _reselected_target(NEAR_A, NEAR_B) == 20
+
+
+def test_reselection_prefers_the_strictly_nearer_enemy_when_not_tied() -> None:
+    """Counterpart: 4.0 vs 4.0000024 from x=1 give squared distances ~1.2e-6 apart
+    (relative), well above 1e-7, so the nearer one wins in both layouts. Rejects a
+    loose tolerance such as the numpy default rtol 1e-5.
+    """
+    near, far = (5.0, 5.0), (5.0000024, 5.0)
+
+    def pick(first: tuple[float, float], second: tuple[float, float]) -> int:
+        matrix = build(
+            [
+                unit(10, 0, 1, target_ai_func_index=NEAREST),
+                unit(20, 1, first[0], y=first[1]),
+                unit(30, 1, second[0], y=second[1]),
+            ]
+        )
+        return chosen_target(run(matrix), 10)
+
+    assert pick(near, far) == 20
+    assert pick(far, near) == 30
+
+
+def test_initial_selection_treats_float_adjacent_scores_as_a_tie() -> None:
+    """Same tie as above, through the initial selection in Battle._presim. The
+    lower stable ID must win in both assignments; the test asserts that the lower ID
+    was the farther enemy in one of them and the nearer in the other, so the result
+    cannot come from distance alone.
+    """
+    hps = {"E1": 100.0, "E2": 100.0}
+    lower_is_nearer = set()
+    for first, second in ((NEAR_A, NEAR_B), (NEAR_B, NEAR_A)):
+        battle = bsm.Battle(
+            _initial_target_database(hps),
+            bounds=(0.0, 10.0, 0.0, 10.0),
+            use_tqdm=False,
+            rules=bsm.BattleRules(max_ticks=1),
+        )
+        battle.create_army(
+            [
+                bsm.Composite(
+                    "Actor",
+                    1,
+                    init_ai="nearest",
+                    initial_positions=((5.0, 5.0),),
+                ),
+                bsm.Composite("E1", 1, initial_positions=(first,)),
+                bsm.Composite("E2", 1, initial_positions=(second,)),
+            ]
+        )
+        frames = battle.simulate()
+        matrix = battle.M_
+        assert matrix is not None
+        lower = 1 if matrix["stable_id"][1] < matrix["stable_id"][2] else 2
+
+        assert int(frames[0]["target"][0]) == lower
+        lower_is_nearer.add((first if lower == 1 else second) == NEAR_A)
+    assert lower_is_nearer == {True, False}
