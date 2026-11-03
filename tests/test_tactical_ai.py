@@ -3,10 +3,10 @@
 Claims (docs/current-spec.md "Per-Unit Target Selection", "hit_and_run";
 docs/simulation-rules.md): each doctrine picks the enemy its definition names, and
 differs from `nearest` in the scenarios below; hit_and_run retreats, approaches and
-falls back sideways at the boundary; same-tick hits are summed before armor.
-Expected targets/positions are derived by hand in each docstring. Non-goals:
-statistical behaviour of doctrines and the unspecified "advantage" test of
-hit_and_run (see the report, docs/current-spec.md disagrees with the kernel).
+falls back sideways at the boundary only when it has the speed and range advantage
+(docs/current-spec.md "hit_and_run"); same-tick hits are summed before armor.
+Expected targets/positions are derived by hand in each docstring. Non-goal:
+statistical behaviour of doctrines.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+import pytest
 
 import battlesim as bsm
 from battlesim.randomness import RandomStreams
@@ -218,13 +219,13 @@ def test_random_target_is_reproducible_and_uses_every_enemy() -> None:
 
 
 def test_hit_and_run_retreats_when_inside_the_targets_range() -> None:
-    """A (x=5) and B (x=7) are 2 apart; B's range is 10, so A steps away from B by
-    its speed 1 -> x = 4. B stays (already in range).
+    """A has the advantage (speed 1 > 0, range 10 > 5). A (x=5) and B (x=7) are 2
+    apart, inside B's range 5, so A steps away by its speed 1 -> x = 4. B stays.
     """
     matrix = build(
         [
             unit(10, 0, 5, range=10, speed=1, ai_func_index=1),
-            unit(20, 1, 7, range=10, speed=0, target=0),
+            unit(20, 1, 7, range=5, speed=0, target=0),
         ]
     )
     matrix["target"][0] = 1
@@ -236,11 +237,13 @@ def test_hit_and_run_retreats_when_inside_the_targets_range() -> None:
 
 
 def test_hit_and_run_approaches_when_outside_its_own_range() -> None:
-    """Distance 8 > A's range 3 and not inside B's range 3: A advances by speed 1."""
+    """A has the advantage (range 3 > 2, speed 1 > 0). Distance 8 > A's range 3 and
+    outside B's range 2: A advances by speed 1.
+    """
     matrix = build(
         [
             unit(10, 0, 1, range=3, speed=1, ai_func_index=1),
-            unit(20, 1, 9, range=3, speed=0),
+            unit(20, 1, 9, range=2, speed=0),
         ]
     )
     matrix["target"][0] = 1
@@ -262,15 +265,15 @@ def test_approach_stops_at_the_range_edge_instead_of_overshooting() -> None:
 
 
 def test_hit_and_run_steps_sideways_at_the_boundary_and_still_shoots() -> None:
-    """A is on the x=0 wall, B at x=2 inside B's range, so a direct retreat is
-    clipped away. A tries the two lateral cells (0, 4) and (0, 6), both sqrt(5)
+    """A has the advantage and is on the x=0 wall; B (range 5) is at x=2, so a direct
+    retreat is clipped away. A tries the two lateral cells (0, 4) and (0, 6), both sqrt(5)
     from B; ties go to the larger (x, y) -> (0, 6). From there B is within A's
     range 10, so A fires (docs/current-spec.md, hit_and_run).
     """
     matrix = build(
         [
             unit(10, 0, 0, range=10, speed=1, ai_func_index=1, dmg=1),
-            unit(20, 1, 2, range=10, speed=0),
+            unit(20, 1, 2, range=5, speed=0),
         ]
     )
     matrix["target"][0] = 1
@@ -284,6 +287,62 @@ def test_hit_and_run_steps_sideways_at_the_boundary_and_still_shoots() -> None:
     assert any(
         event.kind == "shot" and event.actor_id == 10 for event in result.result.events
     )
+
+
+@pytest.mark.parametrize(
+    ("label", "actor_speed", "actor_range", "target_speed", "target_range"),
+    [
+        ("equal speed", 1, 10, 1, 5),
+        ("slower", 1, 10, 2, 5),
+        ("equal range", 1, 10, 0, 10),
+        ("shorter range", 1, 4, 0, 5),
+    ],
+)
+def test_hit_and_run_without_the_advantage_behaves_like_aggressive(
+    label: str,
+    actor_speed: float,
+    actor_range: float,
+    target_speed: float,
+    target_range: float,
+) -> None:
+    """Claim (docs/current-spec.md "hit_and_run"): unless speed AND range are both
+    strictly greater than the target's, hit_and_run is the aggressive behaviour.
+    A at x=5 is 2 from B, inside B's range (so an advantaged unit would retreat), but
+    here it must neither retreat nor step sideways: positions equal the aggressive
+    run (A stays in range and does not move). Rejects retreating without the
+    advantage, and tests both strictness boundaries (== speed, == range).
+    """
+
+    def final_x(ai: int) -> tuple[float, float]:
+        matrix = build(
+            [
+                unit(10, 0, 5, range=actor_range, speed=actor_speed, ai_func_index=ai),
+                unit(20, 1, 7, range=target_range, speed=target_speed),
+            ]
+        )
+        matrix["target"][0] = 1
+        state = run(matrix).final_state
+        return float(state["x"][0]), float(state["y"][0])
+
+    assert final_x(1) == final_x(0), label
+    assert final_x(1)[0] != 4.0, label
+
+
+def test_hit_and_run_without_the_advantage_does_not_step_sideways_at_a_wall() -> None:
+    """Same wall layout as the sideways test, but A's range equals B's (no
+    advantage): A stays at (0, 5) and still fires from where it stands.
+    """
+    matrix = build(
+        [
+            unit(10, 0, 0, range=10, speed=1, ai_func_index=1, dmg=1),
+            unit(20, 1, 2, range=10, speed=0),
+        ]
+    )
+    matrix["target"][0] = 1
+
+    state = run(matrix).final_state
+
+    assert (float(state["x"][0]), float(state["y"][0])) == (0.0, 5.0)
 
 
 # --- same-tick damage and armor ----------------------------------------------

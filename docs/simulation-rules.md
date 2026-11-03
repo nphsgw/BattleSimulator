@@ -29,6 +29,9 @@
   予約して tick 終了時に一括反映する。相打ちは有効とする
 - 同距離時の target tie-break に配列 index を使用せず、stable unit IDを使う。
   `random` doctrineだけtargeting subsystem seedを使う
+- rules version `1.0` の `hit_and_run` は、現在のtargetに対し速度と射程がともに
+  厳密に大きい場合だけ後退・横移動を行い、そうでなければ `aggressive` と同じ動作とする
+  (詳細は `docs/current-spec.md` の `hit_and_run`)
 - 敵へ接近するときは射程境界を移動上限とし、移動線分の交差判定で
   高速unit同士の通り抜けも防ぐ
 - 返却フレームは初期状態を frame 0 とし、各 tick の解決後の状態を追加する。最大 tick 到達時も最後の更新結果を含める

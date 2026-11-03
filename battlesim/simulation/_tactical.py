@@ -430,10 +430,16 @@ def simulate_tactical(
             delta = target_pos - actor_pos
             distance = float(np.linalg.norm(delta))
             effective_range = float(snapshot["range"][actor])
-            ai_kind = int(snapshot["ai_func_index"][actor])
+            # hit_and_run only applies with a strict speed and range advantage over
+            # the current target (docs/current-spec.md); otherwise it is aggressive.
+            hit_and_run = (
+                int(snapshot["ai_func_index"][actor]) == 1
+                and float(snapshot["speed"][actor]) > float(snapshot["speed"][target])
+                and float(snapshot["range"][actor]) > float(snapshot["range"][target])
+            )
             move = np.zeros(2, dtype=np.float64)
 
-            if ai_kind == 1 and distance < float(snapshot["range"][target]):
+            if hit_and_run and distance < float(snapshot["range"][target]):
                 if distance > 1e-12:
                     move = -(delta / distance) * float(snapshot["speed"][actor])
             elif distance > effective_range and distance > 1e-12:
@@ -457,7 +463,7 @@ def simulate_tactical(
                     ]
                 )
                 if (
-                    ai_kind == 1
+                    hit_and_run
                     and np.linalg.norm(clipped - actor_pos) < np.linalg.norm(move) * 0.5
                     and distance > 1e-12
                 ):
