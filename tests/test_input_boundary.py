@@ -466,3 +466,52 @@ def test_non_finite_position_parameters_are_rejected_with_their_index(
     error = first_error(with_value(("armies", 1, "position_parameters"), [0.0, bad]))
 
     assert tuple(error["loc"]) == ("armies", 1, "position_parameters", 1)
+
+
+@PROPERTY
+@given(
+    st.sampled_from(
+        [
+            "beta",
+            "binomial",
+            "chisquare",
+            "exponential",
+            "laplace",
+            "lognormal",
+            "normal",
+            "uniform",
+        ]
+    ),
+    st.lists(PARAMETER, min_size=0, max_size=3),
+)
+def test_army_spec_python_api_applies_the_same_position_parameter_rules(
+    distribution: str, values: list[float]
+) -> None:
+    """Claim: the Python `ArmySpec` constructor checks position_parameters exactly
+    like the TOML boundary (docs/current-spec.md, Sampling table), so an invalid
+    combination fails before the run instead of silently truncating (binomial
+    n=2.5) or failing inside NumPy. Same independent reference as the TOML test.
+    """
+    try:
+        bsm.ArmySpec(
+            name="Clone Trooper",
+            count=1,
+            position_distribution=distribution,
+            position_parameters=tuple(values),
+        )
+        accepted = True
+    except ValueError:
+        accepted = False
+
+    assert accepted == parameters_are_valid(distribution, values)
+
+
+def test_army_spec_rejects_a_fractional_binomial_trial_count() -> None:
+    """Concrete case behind the property: NumPy silently truncates n=2.5."""
+    with pytest.raises(ValueError, match="binomial"):
+        bsm.ArmySpec(
+            name="Clone Trooper",
+            count=1,
+            position_distribution="binomial",
+            position_parameters=(2.5, 0.5),
+        )

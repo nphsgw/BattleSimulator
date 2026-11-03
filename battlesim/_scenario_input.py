@@ -71,7 +71,7 @@ class UnitPositionInput(StrictInputModel):
     y: FiniteFloat
 
 
-def _check_position_parameters(distribution: str, values: list[float]) -> None:
+def check_position_parameters(distribution: str, values: list[float]) -> None:
     """Reject NumPy-invalid arguments (see docs/current-spec.md, Sampling table)."""
     count = len(values)
     allowed = _POSITION_ARITY[distribution]
@@ -144,7 +144,7 @@ class ArmySpecInput(StrictInputModel):
 
     @model_validator(mode="after")
     def validate_doctrine_weights(self) -> Self:
-        _check_position_parameters(self.position_distribution, self.position_parameters)
+        check_position_parameters(self.position_distribution, self.position_parameters)
         if any(weight < 0 for weight in self.doctrine_weights):
             raise ValueError("doctrine_weights must be non-negative")
         if sum(self.doctrine_weights) <= 0:

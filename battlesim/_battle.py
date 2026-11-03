@@ -20,9 +20,9 @@ from battlesim.contracts import BattleResult, BattleRules
 from battlesim.plot._simplot import quiver_fight
 from battlesim.randomness import RandomStreams, derive_trial_seed
 from battlesim.simulation._tactical import (
-    _target_score,
-    _threat_score,
     simulate_tactical,
+    target_score,
+    threat_score,
 )
 from battlesim.terra import Terrain
 
@@ -356,9 +356,9 @@ class Battle:
                         score = matrix["hp"][enemies] + matrix["armor"][enemies]
                     elif init_ai == "close_weak":
                         # Same scores as in-battle reselection (_tactical.py).
-                        score = _target_score(matrix, actor, enemies)
+                        score = target_score(matrix, actor, enemies)
                     elif init_ai == "highest_threat":
-                        score = -_threat_score(matrix, actor, enemies, selected_rules)
+                        score = -threat_score(matrix, actor, enemies, selected_rules)
                     elif init_ai == "objective_priority" and selected_rules.objectives:
                         objective_distance = np.full(enemies.shape[0], np.inf)
                         for objective in selected_rules.objectives:

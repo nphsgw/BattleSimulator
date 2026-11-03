@@ -75,7 +75,7 @@ def _has_line_of_sight(terrain, start: np.ndarray, end: np.ndarray) -> bool:
     return True
 
 
-def _target_score(M: np.ndarray, actor: int, candidates: np.ndarray) -> np.ndarray:
+def target_score(M: np.ndarray, actor: int, candidates: np.ndarray) -> np.ndarray:
     dx = M["x"][candidates] - M["x"][actor]
     dy = M["y"][candidates] - M["y"][actor]
     distance = np.sqrt((dx * dx) + (dy * dy))
@@ -104,7 +104,7 @@ def _normalized(values: np.ndarray) -> np.ndarray:
     return (values - np.min(values)) / span
 
 
-def _threat_score(
+def threat_score(
     M: np.ndarray,
     actor: int,
     candidates: np.ndarray,
@@ -169,13 +169,13 @@ def _select_target(
         stable_order = candidates[np.argsort(M["stable_id"][candidates])]
         return int(stable_order[int(rng.integers(stable_order.size))])
     if target_ai == 2:
-        scores = _target_score(M, actor, candidates)
+        scores = target_score(M, actor, candidates)
     elif target_ai == 3:
         scores = np.maximum(M["hp"][candidates], 0) + np.maximum(
             M["armor"][candidates], 0
         )
     elif target_ai == 4:
-        scores = -_threat_score(M, actor, candidates, rules)
+        scores = -threat_score(M, actor, candidates, rules)
     elif target_ai == 5:
         allies = np.where((M["hp"] > 0) & (M["team"] == M["team"][actor]))[0]
         focus_count = np.array(

@@ -147,8 +147,10 @@ NumPy の乱数分布をラップするクラス。
 - `sample(n, rng=None)` で長さ `n` の 1 次元配列を返す
 - `Composite` の初期座標生成に使う
 
-TOML scenarioの `position_parameters` は、シミュレーション開始前に分布ごとの
-引数の数と値域を検査し、違反は `armies[i]` の位置を示して拒否する
+TOML scenarioの `position_parameters` と Python の `ArmySpec` は、シミュレーション開始前に
+分布ごとの引数の数と値域を検査する。TOMLでは違反を `armies[i]` の位置を示して、
+`ArmySpec` では `ValueError` で拒否する(`Composite` / `Sampling` を直接使う
+低レベルAPIは検査しない)
 (NumPyの引数順。省略した引数はNumPyの既定値になる):
 
 | 分布 | 引数 | 個数 | 値域 |

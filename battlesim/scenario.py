@@ -7,7 +7,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from battlesim._battle import Battle
-from battlesim._scenario_input import ArmySpecInput, BattleScenarioInput
+from battlesim._scenario_input import (
+    ArmySpecInput,
+    BattleScenarioInput,
+    check_position_parameters,
+)
 from battlesim.contracts import BattleRules, CoverZone, ObjectiveZone
 from battlesim.distrib import Composite, Sampling
 
@@ -79,6 +83,9 @@ class ArmySpec:
             raise ValueError("doctrine_weights must be non-negative")
         if sum(self.doctrine_weights) <= 0:
             raise ValueError("doctrine_weights must contain a positive value")
+        check_position_parameters(
+            self.position_distribution, list(self.position_parameters)
+        )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> "ArmySpec":
