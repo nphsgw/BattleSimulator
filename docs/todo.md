@@ -142,3 +142,13 @@ unit index 順の逐次解決を、代理モデルが登録順バイアスとし
   version/終了理由欠落を対象とした小規模mutation試行を行う
 - [x] mutation toolの候補、対象module、実行時間、除外基準を評価し、
   `make check` とは分離したtargetまたはscheduled CIを追加するか決定する
+
+### Dataset Raw Export (未着手)
+
+設計案と未決事項は `docs/dataset-raw-export-design.md` に記録する。
+着手前にユーザーと未決事項を確認し、`docs/dataset-contract.md` を先に更新する。
+
+- [ ] 全体平均の `input_*` を廃止し、正規化scenario JSONと、そのtrialで実際に使われた
+  配置座標・地形高さ配列を損失なく出力する
+- [ ] 出力の並びを登録順・配列順に依存させない契約を、team ID割り当て規則を含めて定める
+- [ ] 復元・非対称性・順序中立・resolved入力一致のテストを追加する

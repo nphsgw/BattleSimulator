@@ -1,0 +1,111 @@
+# Dataset Raw Export Design (未実装・別セッション向け)
+
+このメモは、代理モデル用datasetの入力表現を「集約特徴量」から「損失なく復元できる
+生データ」へ改める設計案である。実装はまだ行っていない。着手前に本書の
+「未決事項」をユーザーと確認し、`docs/` を先に更新してから実装する
+(AGENTS.md の Change Workflow)。
+
+## 背景
+
+`docs/dataset-contract.md` (dataset schema `1.0`) の入力列は、全unit・全チームを
+混ぜた平均だけである。例: `mean_hp`, `mean_damage`, `mean_range`。実装は
+`Battle._scenario_features()` ([battlesim/_battle.py](../battlesim/_battle.py)) と
+`result_to_record()` ([battlesim/dataset.py](../battlesim/dataset.py)) の
+`input_*` 列である。
+
+## 問題
+
+1. **非対称性が消える(実行で確認済み)**: HPを team A=200 / team B=50 と
+   team A=50 / team B=200 で入れ替えた2つのscenarioは、`mean_hp` が同じ 125.0 に
+   なり、勝者は逆になる。同じ入力特徴量に正反対のラベルが付き、`input_*` からは
+   勝者を学習できない。
+2. **入力を復元できない**: 行に入るのは `scenario_id` (SHA-256) と上記の平均だけで、
+   ハッシュから入力は復元できない。結果と入力が対応づかない。
+3. **乱数で決まった入力が残らない**: `simulate_k(randomize=...)` や `run_batch` では
+   配置と地形がseedの関数になる。再実行すれば得られるが、学習のたびにsimulatorを
+   回す必要がある。実際に使われた配置座標と地形高さ配列は記録されない。
+4. `docs/research-background-and-hypotheses.md` §12.2 は、地形高さ配列、初期配置座標、
+   cover、objectiveの生データをdatasetへ保存する機能を「新規に必要」としている。
+
+## 方針(ユーザーの意見と合意済み)
+
+- 特徴量化は代理モデルを作る側が設計する。simulatorは、出せるデータを損失なく
+  出すことに責任を持つ。
+- simulatorは、順序・座標系・単位・来歴の契約を保証する。生データが出ても、
+  並びが登録順などで不安定だと、代理モデルが順序の影響を学習してしまうため、
+  これは特徴量設計ではなく決定論性の契約に属する。
+
+## 提案(合意前の案。確認が必要)
+
+### 1. 入力(必須、損失なし)
+- 行に、正規化したscenario全体のcanonical JSON(armies、unitの能力値、doctrine、
+  bounds、rules、cover、objective、地形のform・解像度・seed関連)を保存する。
+  `scenario_id` はこのJSONから決まる値として残す。
+- その trial で実際に使われた、unitごとの初期配置座標を保存する。
+- その trial で実際に使われた地形高さ配列を保存する。配列は大きい
+  (100x100 float32で約40KB)ため、行に埋め込まず別ファイルに置き、`trial_id` で参照する。
+
+### 2. 出力(生データ)
+- チーム別結果は現状どおり `team_results` JSON に保存する。
+- イベントログは任意で出力できるようにする(標準で出すかは未決)。
+  `Battle.simulate_k()` は現在 `record_events=False` で走る。
+
+### 3. 派生特徴量
+- simulatorは持たない。現在の `input_*` (全体平均)は誤解を招くため削除する。
+  `scenario_features` JSON も、上記1に置き換えるか整理する。
+
+### 4. 順序と座標系の契約
+- unit・チームの並びは stable ID で固定し、登録順・配列順に依存させない。
+- 座標系・単位(1 tick = 1秒、距離は一貫した任意単位)を契約に明記する。
+
+## 未決事項(ユーザーに確認する)
+
+1. 上の3区分でよいか。特に全体平均の `input_*` を削除し、正規化scenario JSONと、
+   地形・配置の別ファイルへ置き換える方針でよいか。
+2. 地形配列の別ファイルの形式(`npz` か Parquet か)と、イベントログを標準で出すか。
+3. dataset schemaを `2.0` に上げるか、追加のみで旧列を非推奨にするか。
+   (リポジトリ外に生成済みdatasetは無いと確認済みなので、`2.0` で整理する案が自然。)
+   `DATASET_SCHEMA_VERSION` と `RESULT_SCHEMA_VERSION` ([battlesim/contracts.py](../battlesim/contracts.py))
+   のどちらを上げるか、結果schemaも変えるかを決める。
+
+## 実装前に確認が必要な既知の論点
+
+- **team ID の割り当て規則**: `allegiance_int` は
+  `pd.factorize(df["Allegiance"])` ([battlesim/_utils.py](../battlesim/_utils.py)) で作られ、
+  unit DBの**行の並び**で決まる。DBの行順を変えるとチームIDが入れ替わる。
+  生データの出力順をteam IDに依存させるなら、この規則を契約に明記するか、
+  ラベル順など順序に依存しないキーを使うかを決める。
+- **`_scenario_id` の Composite ソートキー**
+  ([battlesim/_battle.py](../battlesim/_battle.py))に `init_ai` / `rolling_ai` /
+  `decision_ai` が入っていない。同じunit名・配置・分布でdoctrineだけが違うCompositeが
+  2つあると、payloadの並びが登録順に依存する可能性がある(要確認。
+  正規化scenario JSONを出力するなら、この並びの決定性が直接影響する)。
+- 地形の再現: `Terrain.generate(rng=streams.generator("terrain"))` で生成される。
+  生成関数やnoiseのパラメータがscenario JSONに十分入っているか確認する。
+- `Battle.simulate_k()` / `run_batch()` で、trialごとにresolved配置と地形を
+  どう取得・保持するか(メモリと速度)。
+
+## 受け入れ基準(案)
+
+テストの期待値は、手計算または独立したreferenceから導出する
+(`docs/validation-plan.md`)。
+
+- **復元**: 行のscenario JSONから `BattleScenario.from_mapping()` で再構成し、
+  同じseedで実行すると、同じ `trial_id` と結果になる。
+- **非対称性**: HPを入れ替えた2つのscenarioのexport入力が異なり、チーム別に
+  読み取れる(今回の問題の再発防止)。
+- **順序中立**: Composite登録順を入れ替えても、exportされる入力・出力が同一
+  (並びを含む)。unit DBの行順の扱いは上記の論点で決めた規則に従う。
+- **resolved入力の一致**: 保存した配置座標と地形配列が、そのtrialで実際に使われた値
+  と一致する(isolated micro scenarioで手計算できる配置を用いる)。
+- **整合**: 別ファイルの地形が `trial_id` で引け、欠損・重複があれば
+  `validate_results` 相当の検査で検出される。
+- 既存の `make check` が通り、`docs/dataset-contract.md` / `docs/model-contract.md` の
+  更新が同じ変更に含まれる。
+
+## 非目標
+
+- 特徴量(集約・正規化・ラベル対称化・自陣営と相手陣営の相対表現)の設計。
+- 離散配置グリッドや配置可能セル集合(`research-background` §12.2 の別項目)。
+- 衝突判定の高速化。ただし200 unitで1 tickが約0.22秒かかるため、大規模dataset生成の
+  前には別途検討が必要(`docs/validation-plan.md` の実測性能を参照)。
