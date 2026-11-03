@@ -36,6 +36,31 @@ def test_unknown_scenario_key_is_rejected() -> None:
         bsm.BattleScenario.from_mapping(scenario)
 
 
+def test_rules_version_is_not_a_scenario_input() -> None:
+    """Claim: result rules_version is provenance, not an input.
+
+    Basis: docs/current-spec.md (TOML scenario inputs) and AGENTS.md (rules
+    version is a single code constant). A TOML value must not relabel results.
+    """
+    scenario = valid_scenario()
+    scenario["rules"] = {"version": "9.9"}
+
+    with pytest.raises(ValidationError) as error:
+        bsm.BattleScenario.from_mapping(scenario)
+
+    assert error.value.errors()[0]["loc"] == ("rules", "version")
+    assert error.value.errors()[0]["type"] == "extra_forbidden"
+
+
+def test_scenario_result_records_the_rules_version_constant() -> None:
+    scenario = valid_scenario()
+    scenario["bounds"] = [-50.0, 50.0, -50.0, 50.0]
+    battle = bsm.BattleScenario.from_mapping(scenario).run(seed=0)
+
+    assert battle.result_ is not None
+    assert battle.result_.rules_version == "1.0"
+
+
 @pytest.mark.parametrize(
     "bounds",
     [

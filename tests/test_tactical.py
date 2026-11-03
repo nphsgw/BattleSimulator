@@ -349,7 +349,18 @@ def test_cover_reduces_recorded_hit_probability():
 
 
 def test_translation_and_scale_preserve_flat_micro_scenario_outcome():
+    """Claim: translating the world, or scaling position/bounds/range/speed/radius
+    together, preserves per-shot hit probability and the hit/damage sequence.
+
+    Basis: docs/validation-plan.md (metamorphic checks) and docs/model-contract.md
+    (Validity Boundary). Expected chance is hand-derived: acc 1, dodge 0, distance
+    8 (16 when scaled) over range 20 (40), so 1 * (1 - 0.5 * 8 / 20) = 0.8 in all
+    three worlds. A distance factor using absolute distance, an unscaled range or a
+    position-dependent term changes the scaled/translated chance and fails here.
+    Non-goal: terrain, cover and collision are not exercised.
+    """
     base = _spatial_matrix()
+    base["hp"] = 3
     translated = base.copy()
     translated["x"] += 100
     translated["y"] -= 50
@@ -372,16 +383,31 @@ def test_translation_and_scale_preserve_flat_micro_scenario_outcome():
             simulator_version=bsm.__version__,
         ).result
 
+    def combat_log(result):
+        return [
+            (event.tick, event.kind, event.actor_id, event.target_id, event.value)
+            for event in result.events
+            if event.kind in {"shot", "hit", "damage"}
+        ]
+
     reference = run(base, (0.0, 10.0, 0.0, 10.0), "base")
     shifted = run(translated, (100.0, 110.0, -50.0, -40.0), "translated")
     doubled = run(scaled, (0.0, 20.0, 0.0, 20.0), "scaled")
 
-    assert reference.termination_reason == shifted.termination_reason
-    assert reference.winner_team_ids == shifted.winner_team_ids
-    assert reference.ticks == shifted.ticks
-    assert reference.termination_reason == doubled.termination_reason
-    assert reference.winner_team_ids == doubled.winner_team_ids
-    assert reference.ticks == doubled.ticks
+    for result in (reference, shifted, doubled):
+        shots = [event for event in result.events if event.kind == "shot"]
+        assert shots
+        assert all(
+            event.value is not None and np.isclose(event.value, 0.8) for event in shots
+        )
+        assert any(event.kind == "hit" for event in result.events)
+
+    assert combat_log(reference) == combat_log(shifted)
+    assert combat_log(reference) == combat_log(doubled)
+    for other in (shifted, doubled):
+        assert reference.termination_reason == other.termination_reason
+        assert reference.winner_team_ids == other.winner_team_ids
+        assert reference.ticks == other.ticks
 
 
 def test_different_seeds_produce_non_degenerate_outcomes():

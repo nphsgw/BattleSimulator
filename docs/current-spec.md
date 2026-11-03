@@ -122,6 +122,9 @@
 注意:
 - `init_ai`, `rolling_ai`, `decision_ai`, `pos` はすべて戦闘処理へ使用される
 - TOML scenario経由では、未対応のAI名と分布名はシミュレーション開始前に拒否される
+- TOML scenarioの `rules` は `version` を受け付けない(未知キーとして拒否する)。
+  結果の `rules_version` は実行したルールを表す来歴であり、入力で指定できる値に
+  すると実際のルールと食い違うため、常にコード定数 `RULES_VERSION` を記録する
 - scenarioの明示配置は有限値かつbounds内でなければならず、scenario IDへ含まれる
 
 ### `Sampling`

@@ -70,7 +70,6 @@ class UnitPositionInput(StrictInputModel):
 
 
 class BattleRulesInput(StrictInputModel):
-    version: NonEmptyString = "1.0"
     tick_seconds: PositiveFloat = 1.0
     max_ticks: PositiveInt = 100
     stalemate_ticks: PositiveInt = 20

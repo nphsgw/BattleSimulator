@@ -204,7 +204,6 @@ class BattleScenario:
             for item in validated.rules.covers
         )
         rules = BattleRules(
-            version=validated.rules.version,
             tick_seconds=validated.rules.tick_seconds,
             max_ticks=validated.rules.max_ticks,
             stalemate_ticks=validated.rules.stalemate_ticks,
