@@ -68,13 +68,28 @@ def test_winner_absent_from_team_results_is_reported() -> None:
     assert _codes([corrupted]) == ["unknown_winner"]
 
 
-def test_negative_or_non_finite_state_is_reported() -> None:
+def test_negative_or_non_finite_state_is_reported_for_every_measured_field() -> None:
+    """Claim: a negative, NaN or infinite value in any one of the five measured
+    team fields (remaining_hp, remaining_armor, damage_dealt, damage_received,
+    movement) is reported as `invalid_numeric_state`. Each field is corrupted on its
+    own, so a detector that silently skips one field is caught. The expected code
+    comes from the documented contract. Non-goal: the other issue codes.
+    """
     result = _result()
-    for bad in (-1.0, float("nan"), float("inf")):
-        team = dataclasses.replace(result.teams[0], remaining_hp=bad)
-        corrupted = dataclasses.replace(result, teams=(team, *result.teams[1:]))
+    fields = (
+        "remaining_hp",
+        "remaining_armor",
+        "damage_dealt",
+        "damage_received",
+        "movement",
+    )
+    for field in fields:
+        for bad in (-1.0, float("nan"), float("inf")):
+            edit: dict[str, Any] = {field: bad}
+            team = dataclasses.replace(result.teams[0], **edit)
+            corrupted = dataclasses.replace(result, teams=(team, *result.teams[1:]))
 
-        assert _codes([corrupted]) == ["invalid_numeric_state"], bad
+            assert _codes([corrupted]) == ["invalid_numeric_state"], (field, bad)
 
 
 def test_survivor_count_outside_bounds_is_reported() -> None:
