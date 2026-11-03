@@ -49,6 +49,8 @@
 - `close_weak` は候補敵間で距離と残存耐久力 (`max(hp, 0) + max(armor, 0)`) をそれぞれ 0..1 に正規化してから重み付けする
 - ユニット数値は有限値とし、`HP > 0`, `Armor >= 0`, `Damage >= 0`, `Accuracy` と `Miss` は 0..100、`Movement Speed >= 0`, `Range > 0`,
   `Attack Interval >= 1`, `Radius > 0` を満たす
+- 戦闘開始時の初期ターゲット選択と、対象死亡後の再選択は、`close_weak` と
+  `highest_threat` で同じscoreを使う(正規化は線形距離。二乗距離では正規化しない)
 - threat scoreはdistance、durability、expected damage、objective importanceを
   0..1へ正規化し、Compositeの非負doctrine weightsで合成する
 - 既存データセットでの基本シミュレーションは継続して動作することを優先する

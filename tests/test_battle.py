@@ -180,6 +180,13 @@ def test_presim_expands_bounds_only_to_contain_outside_units(battle: bsm.Battle)
 
 
 def test_init_ai_controls_initial_target_selection():
+    """Claim: init_ai selects the initial target with the documented close_weak score
+    (docs/simulation-rules.md: linear distance and durability normalised to 0..1,
+    0.7 * distance + 0.3 * durability). Enemies at distance ~ 2, 2.8, 4 (x sqrt 2)
+    with hp 100, 1, 100: normalised distance 0, 0.4, 1 and durability 1, 0, 1 give
+    scores 0.3, 0.28, 1.0, so index 2 (Middle Weak) wins. `nearest` would pick
+    index 1, so the result shows init_ai is used.
+    """
     database = {
         "Name": ["Shooter", "Close Strong", "Middle Weak", "Far Strong"],
         "Allegiance": ["A", "B", "B", "B"],
@@ -201,7 +208,7 @@ def test_init_ai_controls_initial_target_selection():
                 init_ai="close_weak",
             ),
             bsm.Composite("Close Strong", 1, pos_dist=_FixedSampling(2.0)),
-            bsm.Composite("Middle Weak", 1, pos_dist=_FixedSampling(3.0)),
+            bsm.Composite("Middle Weak", 1, pos_dist=_FixedSampling(2.8)),
             bsm.Composite("Far Strong", 1, pos_dist=_FixedSampling(4.0)),
         ]
     )

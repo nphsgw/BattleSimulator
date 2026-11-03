@@ -372,3 +372,100 @@ def test_same_tick_hits_are_summed_before_armor_absorbs() -> None:
         if event.kind == "damage" and event.target_id == 30
     }
     assert dealt == {10: 4.0, 11: 4.0}
+
+
+# --- initial target selection must use the same scores as in-battle selection -----
+
+
+def _initial_target_database(hps: dict[str, float]) -> dict[str, Any]:
+    names = ["Actor", *hps]
+    return {
+        "Name": names,
+        "Allegiance": ["A", *["B"] * len(hps)],
+        "HP": [100.0, *hps.values()],
+        "Armor": [0] * len(names),
+        "Damage": [0] * len(names),
+        "Accuracy": [100] * len(names),
+        "Miss": [0] * len(names),
+        "Movement Speed": [0] * len(names),
+        "Range": [1] * len(names),
+        "Attack Interval": [1] * len(names),
+        "Radius": [0.1] * len(names),
+    }
+
+
+def _initial_target_index(
+    hps: dict[str, float],
+    xs: dict[str, float],
+    *,
+    init_ai: str,
+    weights: tuple[float, float, float, float] = (0.25, 0.15, 0.5, 0.1),
+    objectives: tuple[bsm.ObjectiveZone, ...] = (),
+) -> int:
+    battle = bsm.Battle(
+        _initial_target_database(hps),
+        bounds=(-5.0, 5.0, -5.0, 5.0),
+        use_tqdm=False,
+        rules=bsm.BattleRules(max_ticks=1, objectives=objectives),
+    )
+    battle.create_army(
+        [
+            bsm.Composite(
+                "Actor",
+                1,
+                init_ai=init_ai,
+                doctrine_weights=weights,
+                initial_positions=((0.0, 0.0),),
+            ),
+            *[
+                bsm.Composite(name, 1, initial_positions=((xs[name], 0.0),))
+                for name in hps
+            ],
+        ]
+    )
+    frames = battle.simulate()
+    return int(frames[0]["target"][0])
+
+
+def test_initial_close_weak_normalises_linear_distance_like_in_battle_selection() -> (
+    None
+):
+    """Claim: close_weak uses distance normalised linearly to 0..1
+    (docs/simulation-rules.md), at the start of the battle as well as on
+    reselection. Enemies at x = 1, 2, 4 with durability 100, 70, 50:
+    linear distance 0, 1/3, 1; durability 1, 0.4, 0 -> scores 0.3, 0.3533, 0.7 so
+    the first enemy (index 1) is chosen. Normalising squared distance (0, .2, 1)
+    would give 0.3, 0.26, 0.7 and choose index 2.
+    """
+    hps = {"E1": 100.0, "E2": 70.0, "E3": 50.0}
+    xs = {"E1": 1.0, "E2": 2.0, "E3": 4.0}
+
+    assert _initial_target_index(hps, xs, init_ai="close_weak") == 1
+
+
+def test_initial_highest_threat_uses_the_objective_weight() -> None:
+    """Claim: highest_threat includes objective importance with its doctrine weight
+    (docs/current-spec.md, highest_threat). With weights (0,0,0,1) the enemy nearer
+    the objective at x=4.5 wins. The two layouts swap which enemy stands there, so
+    a stable-ID tie-break cannot give the right answer by accident.
+    """
+    objective = (bsm.ObjectiveZone(4.5, 0.0, 0.5, 50),)
+    hps = {"E1": 100.0, "E2": 100.0}
+
+    near_e2 = _initial_target_index(
+        hps,
+        {"E1": 1.0, "E2": 4.0},
+        init_ai="highest_threat",
+        weights=(0, 0, 0, 1),
+        objectives=objective,
+    )
+    near_e1 = _initial_target_index(
+        hps,
+        {"E1": 4.0, "E2": 1.0},
+        init_ai="highest_threat",
+        weights=(0, 0, 0, 1),
+        objectives=objective,
+    )
+
+    assert near_e2 == 2
+    assert near_e1 == 1

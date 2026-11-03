@@ -19,7 +19,11 @@ from numpy.typing import NDArray
 from battlesim.contracts import BattleResult, BattleRules
 from battlesim.plot._simplot import quiver_fight
 from battlesim.randomness import RandomStreams, derive_trial_seed
-from battlesim.simulation._tactical import simulate_tactical
+from battlesim.simulation._tactical import (
+    _target_score,
+    _threat_score,
+    simulate_tactical,
+)
 from battlesim.terra import Terrain
 
 from . import _utils
@@ -315,43 +319,13 @@ class Battle:
                     dx = matrix["x"][enemies] - matrix["x"][actor]
                     dy = matrix["y"][enemies] - matrix["y"][actor]
                     distance = (dx * dx) + (dy * dy)
-                    if init_ai in {"close_weak", "weakest", "highest_threat"}:
-                        durability = matrix["hp"][enemies] + matrix["armor"][enemies]
-                        d_span = float(np.ptp(distance))
-                        h_span = float(np.ptp(durability))
-                        distance_score = (
-                            np.zeros_like(distance)
-                            if d_span == 0
-                            else (distance - distance.min()) / d_span
-                        )
-                        durability_score = (
-                            np.zeros_like(durability)
-                            if h_span == 0
-                            else (durability - durability.min()) / h_span
-                        )
-                        if init_ai == "weakest":
-                            score = durability
-                        elif init_ai == "highest_threat":
-                            expected_damage = (
-                                matrix["dmg"][enemies]
-                                * matrix["acc"][enemies]
-                                / np.maximum(matrix["attack_interval"][enemies], 1.0)
-                            )
-                            e_span = float(np.ptp(expected_damage))
-                            expected_score = (
-                                np.zeros_like(expected_damage)
-                                if e_span == 0
-                                else (expected_damage - expected_damage.min()) / e_span
-                            )
-                            score = -(
-                                matrix["threat_distance_weight"][actor]
-                                * (1.0 - distance_score)
-                                + matrix["threat_durability_weight"][actor]
-                                * durability_score
-                                + matrix["threat_damage_weight"][actor] * expected_score
-                            )
-                        else:
-                            score = (0.7 * distance_score) + (0.3 * durability_score)
+                    if init_ai == "weakest":
+                        score = matrix["hp"][enemies] + matrix["armor"][enemies]
+                    elif init_ai == "close_weak":
+                        # Same scores as in-battle reselection (_tactical.py).
+                        score = _target_score(matrix, actor, enemies)
+                    elif init_ai == "highest_threat":
+                        score = -_threat_score(matrix, actor, enemies, selected_rules)
                     elif init_ai == "objective_priority" and selected_rules.objectives:
                         objective_distance = np.full(enemies.shape[0], np.inf)
                         for objective in selected_rules.objectives:
