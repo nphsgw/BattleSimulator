@@ -83,3 +83,24 @@ def test_survivor_count_outside_bounds_is_reported() -> None:
         corrupted = dataclasses.replace(result, teams=(team, *result.teams[1:]))
 
         assert _codes([corrupted]) == ["invalid_survivor_count"], bad
+
+
+def test_values_exactly_on_the_boundaries_are_valid() -> None:
+    """Claim: 0 survivors, all survivors and zero-valued measurements are legal, so
+    the detectors are not stricter than the documented bounds.
+    """
+    result = _result()
+    team = result.teams[0]
+    for remaining in (0, team.initial_units):
+        edge = dataclasses.replace(
+            team,
+            remaining_units=remaining,
+            remaining_hp=0.0,
+            remaining_armor=0.0,
+            damage_dealt=0.0,
+            damage_received=0.0,
+            movement=0.0,
+        )
+        edge_result = dataclasses.replace(result, teams=(edge, *result.teams[1:]))
+
+        assert _codes([edge_result]) == [], remaining

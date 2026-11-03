@@ -31,7 +31,8 @@ so inputs are not lost when results become training rows.
 
 The event types in schema version 1 are `move`, `shot`, `hit`, `damage`, `kill`,
 `target`, and `objective`. Events contain tick, actor stable ID, optional target ID,
-and numeric value.
+and numeric value. The event sequence does not depend on Composite registration order or array
+position: the same scenario and seed give the same sequence.
 
 ## Validity Boundary
 

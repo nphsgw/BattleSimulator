@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+### Changed
+- Rules version is now `1.1`. `hit_and_run` only retreats or sidesteps with a strict
+  speed and range advantage, and the initial `close_weak` / `highest_threat`
+  targeting uses the same scores as in-battle reselection. Rows made with rules
+  `1.0` must not be mixed with `1.1`.
+- TOML scenarios reject `rules.version` and `rules.cover_hit_multiplier`
+  (unknown keys), and validate `position_parameters` per distribution and
+  `terrain_resolution >= 1e-8` before running.
+- `BattleRules` rejects any `version` other than the code constant.
+
+### Removed
+- `BattleRules.cover_hit_multiplier` (it never affected results; use per-cover
+  `hit_multiplier`).
+
 ## [0.4.0] - 2026-07-25
 ### Added
 - Rules-version-1 simultaneous tactical kernel with explicit seeds, cooldowns,

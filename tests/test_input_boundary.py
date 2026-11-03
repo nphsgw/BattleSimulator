@@ -5,8 +5,7 @@ Gates"): every external input is rejected before the simulation starts, with the
 failing location, for boundary values, non-finite numbers, bool/number confusion,
 unknown keys and cross-field constraints. Expected acceptance sets are written out
 here from the documented constraints, not produced by the validator. Non-goals:
-simulation semantics and Hypothesis coverage of position_parameters (see
-test_input_validation.py).
+simulation semantics.
 """
 
 from __future__ import annotations
@@ -14,6 +13,7 @@ from __future__ import annotations
 import copy
 import math
 import shutil
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -235,7 +235,7 @@ def test_malformed_toml_is_rejected_before_running(tmp_path: Path) -> None:
     path = tmp_path / "broken.toml"
     path.write_text("armies = [ {name = ", encoding="utf-8")
 
-    with pytest.raises(Exception, match=r"(?i)toml|expected|invalid"):
+    with pytest.raises(tomllib.TOMLDecodeError):
         bsm.BattleScenario.from_toml(path)
 
 
@@ -366,3 +366,103 @@ def test_initial_position_accepted_iff_inside_bounds(x: float, y: float) -> None
         accepted = False
 
     assert accepted == expected
+
+
+# --- accepted boundaries (the rejecting side is in REJECTED_FIELDS) ---------------
+
+
+def test_smallest_valid_values_are_accepted_and_kept() -> None:
+    """Claim: the documented minimums are valid and stored unchanged: max_ticks and
+    stalemate_ticks 1, seed 0, positive tiny tick_seconds and radii. Rejects a
+    validator that is stricter than the documented constraints (e.g. gt=1).
+    """
+    data = base()
+    data["seed"] = 0
+    data["rules"]["max_ticks"] = 1
+    data["rules"]["stalemate_ticks"] = 1
+    data["rules"]["tick_seconds"] = 1e-9
+    data["rules"]["covers"][0]["radius"] = 1e-9
+    data["rules"]["objectives"][0]["radius"] = 1e-9
+
+    scenario = bsm.BattleScenario.from_mapping(data)
+
+    assert scenario.seed == 0
+    assert scenario.rules.max_ticks == 1
+    assert scenario.rules.stalemate_ticks == 1
+    assert scenario.rules.tick_seconds == 1e-9
+    assert scenario.rules.covers[0].radius == 1e-9
+    assert scenario.rules.objectives[0].radius == 1e-9
+
+
+# --- position_parameters: acceptance set written independently of the validator ---
+
+SPECIAL = st.sampled_from([math.nan, math.inf, -math.inf])
+PARAMETER = st.one_of(st.floats(min_value=-4, max_value=4), SPECIAL)
+
+
+def parameters_are_valid(distribution: str, values: list[float]) -> bool:
+    """Reference for the docs/current-spec.md Sampling table (written separately)."""
+    if not all(math.isfinite(value) for value in values):
+        return False
+    n = len(values)
+    if distribution == "beta":
+        return n == 2 and values[0] > 0 and values[1] > 0
+    if distribution == "binomial":
+        return (
+            n == 2
+            and values[0] >= 0
+            and values[0] == math.floor(values[0])
+            and 0 <= values[1] <= 1
+        )
+    if distribution == "chisquare":
+        return n == 1 and values[0] > 0
+    if distribution == "exponential":
+        return n <= 1 and all(value >= 0 for value in values)
+    if distribution in {"laplace", "lognormal", "normal"}:
+        return n <= 2 and (n < 2 or values[1] >= 0)
+    if distribution == "uniform":
+        low = values[0] if n >= 1 else 0.0
+        high = values[1] if n == 2 else 1.0
+        return n <= 2 and low <= high
+    raise AssertionError(distribution)
+
+
+@PROPERTY
+@given(
+    st.sampled_from(
+        [
+            "beta",
+            "binomial",
+            "chisquare",
+            "exponential",
+            "laplace",
+            "lognormal",
+            "normal",
+            "uniform",
+        ]
+    ),
+    st.lists(PARAMETER, min_size=0, max_size=3),
+)
+def test_position_parameters_accepted_iff_valid_for_the_distribution(
+    distribution: str, values: list[float]
+) -> None:
+    data = base()
+    data["armies"][1]["position_distribution"] = distribution
+    data["armies"][1]["position_parameters"] = values
+
+    try:
+        bsm.BattleScenario.from_mapping(data)
+        accepted = True
+    except ValidationError:
+        accepted = False
+
+    assert accepted == parameters_are_valid(distribution, values)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_non_finite_position_parameters_are_rejected_with_their_index(
+    bad: float,
+) -> None:
+    error = first_error(with_value(("armies", 1, "position_parameters"), [0.0, bad]))
+
+    assert tuple(error["loc"]) == ("armies", 1, "position_parameters", 1)

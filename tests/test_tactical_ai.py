@@ -340,9 +340,13 @@ def test_hit_and_run_without_the_advantage_does_not_step_sideways_at_a_wall() ->
     )
     matrix["target"][0] = 1
 
-    state = run(matrix).final_state
+    result = run(matrix)
+    state = result.final_state
 
     assert (float(state["x"][0]), float(state["y"][0])) == (0.0, 5.0)
+    assert any(
+        event.kind == "shot" and event.actor_id == 10 for event in result.result.events
+    )
 
 
 # --- same-tick damage and armor ----------------------------------------------
@@ -469,3 +473,110 @@ def test_initial_highest_threat_uses_the_objective_weight() -> None:
 
     assert near_e2 == 2
     assert near_e1 == 1
+
+
+def test_initial_selection_treats_only_near_exact_scores_as_ties() -> None:
+    """Claim (docs/simulation-rules.md): a tie means relative 1e-7 / absolute 1e-9,
+    the same for initial selection and reselection. Enemies at x = 4.0 and
+    4.0000024 (5 float32 steps; squared-distance gap ~1.2e-6 relative) are NOT tied,
+    so the nearer one wins in both layouts. A looser tolerance (numpy defaults,
+    rtol 1e-5) would treat them as tied and let the stable ID decide, which is wrong
+    in one of the two layouts.
+    """
+    hps = {"E1": 100.0, "E2": 100.0}
+
+    def pick(x1: float, x2: float) -> int:
+        return _initial_target_index(
+            hps, {"E1": x1, "E2": x2}, init_ai="nearest", weights=(1, 0, 0, 0)
+        )
+
+    assert pick(4.0, 4.0000024) == 1
+    assert pick(4.0000024, 4.0) == 2
+
+
+# --- metamorphic checks on the rules-1.1 paths (hit_and_run, doctrines) --------
+
+
+def _doctrine_battle(
+    seed: int,
+    *,
+    reverse_registration: bool,
+    swap_labels: bool,
+) -> bsm.Battle:
+    database = {
+        "Name": ["Red", "Blue"],
+        "Allegiance": ["B", "A"] if swap_labels else ["A", "B"],
+        "HP": [40, 40],
+        "Armor": [5, 0],
+        "Damage": [8, 6],
+        "Accuracy": [70, 70],
+        "Miss": [10, 10],
+        "Movement Speed": [2, 1],
+        "Range": [4, 3],
+        "Attack Interval": [1, 1],
+        "Radius": [0.3, 0.3],
+    }
+    battle = bsm.Battle(
+        database,
+        bounds=(-10.0, 10.0, -10.0, 10.0),
+        use_tqdm=False,
+        seed=seed,
+        rules=bsm.BattleRules(max_ticks=30),
+    )
+    groups = [
+        bsm.Composite(
+            "Red",
+            3,
+            pos_dist=bsm.Sampling("uniform", -8, -2),
+            init_ai="close_weak",
+            rolling_ai="highest_threat",
+            decision_ai="hit_and_run",
+        ),
+        bsm.Composite(
+            "Blue",
+            3,
+            pos_dist=bsm.Sampling("uniform", 2, 8),
+            init_ai="highest_threat",
+            rolling_ai="close_weak",
+            doctrine_weights=(0.4, 0.2, 0.3, 0.1),
+        ),
+    ]
+    battle.create_army(groups[::-1] if reverse_registration else groups)
+    battle.simulate()
+    return battle
+
+
+def test_registration_order_does_not_change_results_for_new_doctrine_paths() -> None:
+    """Claim: registration order is not a tactical input, also on the paths that
+    rules 1.1 changed (hit_and_run advantage, close_weak / highest_threat initial
+    and rolling selection). Compared over fixed seeds 0..7: identical scenario ID,
+    termination, winners, team results and event log.
+    """
+    for seed in range(8):
+        first = _doctrine_battle(seed, reverse_registration=False, swap_labels=False)
+        second = _doctrine_battle(seed, reverse_registration=True, swap_labels=False)
+        assert first.result_ is not None and second.result_ is not None
+
+        assert first.result_.scenario_id == second.result_.scenario_id, seed
+        assert first.result_.ticks == second.result_.ticks, seed
+        assert first.result_.termination_reason == second.result_.termination_reason, (
+            seed
+        )
+        assert first.result_.winner_team_ids == second.result_.winner_team_ids, seed
+        assert first.result_.teams == second.result_.teams, seed
+        assert first.result_.events == second.result_.events, seed
+
+
+def test_team_label_exchange_does_not_change_outcome_for_new_doctrine_paths() -> None:
+    """Claim: swapping the team labels (not the unit stats) does not change ticks,
+    termination reason or winner IDs, on the same rules-1.1 paths, for seeds 0..7.
+    Non-goal: which label wins (covered by the label test in test_tactical.py).
+    """
+    for seed in range(8):
+        plain = _doctrine_battle(seed, reverse_registration=False, swap_labels=False)
+        swapped = _doctrine_battle(seed, reverse_registration=False, swap_labels=True)
+        assert plain.result_ is not None and swapped.result_ is not None
+
+        assert plain.result_.ticks == swapped.result_.ticks, seed
+        assert plain.result_.termination_reason == swapped.result_.termination_reason
+        assert plain.result_.winner_team_ids == swapped.result_.winner_team_ids, seed

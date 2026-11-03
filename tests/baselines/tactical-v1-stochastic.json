@@ -1,5 +1,5 @@
 {
-  "rules_version": "1.0",
+  "rules_version": "1.1",
   "seeds": 32,
   "team_0_wins": 7,
   "team_1_wins": 14,

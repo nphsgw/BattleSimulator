@@ -45,8 +45,8 @@ def test_manifest_records_versions_and_environment_and_caller_domains(tmp_path):
     """Contract: manifest names rules/schema/simulator versions and environment.
 
     Claim: docs/dataset-contract.md manifest fields are written by run_batch.
-    Expected values are literals from the contract ("1.0" versions, root seed 4,
-    2 replicates), not read from production constants. Caller keys merge last.
+    Expected values are literals from the contract ("1.1" rules and "1.0" schema
+    versions, root seed 4, 2 replicates), not read from production constants. Caller keys merge last.
     Detects: manifest omitting versions or environment; caller domains dropped.
     Non-goal: concrete environment version strings (machine dependent).
     """
@@ -65,7 +65,7 @@ def test_manifest_records_versions_and_environment_and_caller_domains(tmp_path):
 
     assert manifest["schema_version"] == "1.0"
     assert manifest["result_schema_version"] == "1.0"
-    assert manifest["rules_version"] == "1.0"
+    assert manifest["rules_version"] == "1.1"
     assert manifest["simulator_version"] == bsm.__version__
     assert manifest["root_seed"] == 4
     assert manifest["replicates_per_scenario"] == 2

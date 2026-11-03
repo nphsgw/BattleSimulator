@@ -733,27 +733,29 @@ def test_unobstructed_line_of_sight_allows_shots():
 
 def test_equal_distance_target_tie_break_uses_stable_id_not_array_order():
     """Claim: equidistant enemies are tie-broken by stable ID
-    (docs/simulation-rules.md). Array order is [A(10), B1(30), B2(20)] so a
-    first-in-array tie-break would pick 30; stable ID picks 20.
+    (docs/simulation-rules.md). Enemy IDs appear in the array as [30, 20] and as
+    [20, 30]: both must choose 20, so neither first-in-array nor last-in-array
+    (nor a reversed registration order) can produce the answer by accident.
     """
-    matrix = bsm.Battle._generate_M(3)
-    matrix["stable_id"] = [10, 30, 20]
-    matrix["team"] = [0, 1, 1]
-    matrix["target"] = [0, 0, 0]
-    matrix["hp"] = 100
-    matrix["range"] = 1
-    matrix["attack_interval"] = 1
-    matrix["radius"] = 0.1
-    matrix["x"] = [5, 7, 3]
-    matrix["y"] = [5, 5, 5]
-    run = _run_micro(matrix)
+    for enemy_ids in ([30, 20], [20, 30]):
+        matrix = bsm.Battle._generate_M(3)
+        matrix["stable_id"] = [10, *enemy_ids]
+        matrix["team"] = [0, 1, 1]
+        matrix["target"] = [0, 0, 0]
+        matrix["hp"] = 100
+        matrix["range"] = 1
+        matrix["attack_interval"] = 1
+        matrix["radius"] = 0.1
+        matrix["x"] = [5, 7, 3]
+        matrix["y"] = [5, 5, 5]
+        run = _run_micro(matrix)
 
-    chosen = [
-        event.target_id
-        for event in run.result.events
-        if event.kind == "target" and event.actor_id == 10
-    ]
-    assert chosen == [20]
+        chosen = [
+            event.target_id
+            for event in run.result.events
+            if event.kind == "target" and event.actor_id == 10
+        ]
+        assert chosen == [20], enemy_ids
 
 
 def _idle_matrix() -> np.ndarray:
@@ -839,8 +841,8 @@ def test_battle_rules_reject_a_version_other_than_the_code_constant():
     BattleRules refuses any other version (docs/current-spec.md, Battle `rules`).
     Rejects relabelling a run through the Python API.
     """
-    assert bsm.BattleRules().version == "1.0"
-    for bad in ("9.9", "", "1.0.0"):
+    assert bsm.BattleRules().version == "1.1"
+    for bad in ("9.9", "", "1.0", "1.1.0"):
         try:
             bsm.BattleRules(version=bad)
         except ValueError as error:
@@ -912,3 +914,20 @@ def test_tactical_v1_stochastic_baseline_distribution():
         reasons[key] = reasons.get(key, 0) + 1
     assert reasons == baseline["termination_reasons"]
     assert np.isclose(np.mean([r.ticks for r in results]), baseline["mean_ticks"])
+
+
+def test_battle_rules_has_no_cover_hit_multiplier():
+    """Claim: the unused rules-level cover multiplier is gone (docs/simulation-rules.md
+    Version History 1.1); only per-cover hit_multiplier affects hit chance.
+    """
+    import dataclasses
+
+    names = {field.name for field in dataclasses.fields(bsm.BattleRules)}
+
+    assert "cover_hit_multiplier" not in names
+    try:
+        bsm.BattleRules(cover_hit_multiplier=0.1)  # type: ignore[call-arg]  # removed on purpose
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("cover_hit_multiplier was accepted")

@@ -507,7 +507,9 @@ def simulate_tactical(
         )
         M["x"] = proposed[:, 0]
         M["y"] = proposed[:, 1]
-        for actor in np.where(movement > 1e-9)[0]:
+        moved = np.where(movement > 1e-9)[0]
+        # Canonical order: array position must not change the log or float sums.
+        for actor in moved[np.argsort(snapshot["stable_id"][moved])]:
             team = int(snapshot["team"][actor])
             metrics[team]["movement"] += float(movement[actor])
             tick_events.append(

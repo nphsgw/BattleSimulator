@@ -517,7 +517,9 @@ legacy低レベルAIでは従来の絶対標高による射程・移動補正を
 - `export_results()` はCSV、JSONL、Parquetへversion付き集約値を保存する
 - `scenario_family_partition()` はfamilyをtrain/validation/test/OODへ固定分割する
 - `wilson_interval()` と `monte_carlo_summary()` は勝率の不確実性を返す
-- `validate_results()` はversion混在、重複、不正な状態量を検出する
+- `validate_results()` はversion混在、重複、不正な状態量を検出する。検出コードは
+  `mixed_versions`, `duplicate_trial`, `unknown_winner`, `invalid_numeric_state`,
+  `invalid_survivor_count`
 - `sensitivity_analysis()` と `surrogate_frame()` は初期の代理モデル検証・入力を提供する
 
 ## Plotting And Export

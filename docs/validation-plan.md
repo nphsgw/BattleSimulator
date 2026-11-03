@@ -14,6 +14,13 @@ Rules version 1は、決定論的検査、metamorphic検査、統計検査、性
 - 戦術micro検査: 孤立したduelでのdamage単調性、cooldown周期、相打ち、
   line-of-sight、cover、collision、objective占有
 
+baselineは2種ある。`tactical-v1.json` は配置固定のduel(32 seed。B1側の射撃を
+ほとんど通さないため範囲が狭い)、`tactical-v1-stochastic.json` は対称な3v3
+(各陣営 `Red`/`Blue`、HP 30、damage 10、accuracy 60、miss 20、range 3、speed 1、
+radius 0.3、一様配置 [-8,-2]/[2,8]、`max_ticks=40`、seed 0..31)である。
+いずれも勝敗・未決着・終了理由の件数は完全一致、`mean_ticks` は `np.isclose` の
+既定許容差で照合する。再生成は、意図した意味変更でrules versionを更新した後に、
+`tests/test_tactical.py` の該当テストと同じ手順でseed 0..31を実行して値を書き換える。
 `tests/baselines/` 配下のbaselineは変更検出器であり、モデルが現実を表現する
 証拠ではない。意図した意味変更によってbaselineが動く場合はrules versionを
 更新する。

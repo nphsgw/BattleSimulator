@@ -186,6 +186,9 @@ def test_init_ai_controls_initial_target_selection():
     with hp 100, 1, 100: normalised distance 0, 0.4, 1 and durability 1, 0, 1 give
     scores 0.3, 0.28, 1.0, so index 2 (Middle Weak) wins. `nearest` would pick
     index 1, so the result shows init_ai is used.
+    Non-goal: this layout gives index 2 under squared-distance normalisation and
+    for a durability-only score too; those two distinctions are covered by
+    tests/test_tactical_ai.py (initial close_weak linear distance, weakest).
     """
     database = {
         "Name": ["Shooter", "Close Strong", "Middle Weak", "Far Strong"],

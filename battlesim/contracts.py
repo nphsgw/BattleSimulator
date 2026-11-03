@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
 
-RULES_VERSION = "1.0"
+RULES_VERSION = "1.1"
 RESULT_SCHEMA_VERSION = "1.0"
 DATASET_SCHEMA_VERSION = "1.0"
 
@@ -73,7 +73,6 @@ class BattleRules:
     line_of_sight: bool = True
     collision: bool = True
     slope_movement: bool = True
-    cover_hit_multiplier: float = 0.6
     covers: tuple[CoverZone, ...] = ()
     objectives: tuple[ObjectiveZone, ...] = ()
 
@@ -88,8 +87,7 @@ class BattleRules:
         )
         if not all(type(value) is bool for value in boolean_fields):
             raise TypeError("battle rule flags must be booleans")
-        numeric = (self.tick_seconds, self.cover_hit_multiplier)
-        if not all(math.isfinite(value) for value in numeric):
+        if not math.isfinite(self.tick_seconds):
             raise ValueError("battle rule numeric values must be finite")
         if self.tick_seconds <= 0:
             raise ValueError("tick_seconds must be positive")
@@ -97,8 +95,6 @@ class BattleRules:
             raise ValueError("max_ticks must be a positive integer")
         if type(self.stalemate_ticks) is not int or self.stalemate_ticks < 1:
             raise ValueError("stalemate_ticks must be a positive integer")
-        if not 0 <= self.cover_hit_multiplier <= 1:
-            raise ValueError("cover_hit_multiplier must be in [0, 1]")
 
 
 @dataclass(frozen=True)

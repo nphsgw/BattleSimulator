@@ -338,7 +338,7 @@ class Battle:
                     else:
                         score = distance
                     minimum = float(np.min(score))
-                    tied = enemies[np.isclose(score, minimum)]
+                    tied = enemies[np.isclose(score, minimum, rtol=1e-7, atol=1e-9)]
                     target = int(tied[np.argmin(matrix["stable_id"][tied])])
                 matrix["target"][actor] = target
 
