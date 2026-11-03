@@ -86,7 +86,7 @@ REJECTED_FIELDS: list[tuple[tuple[str | int, ...], object]] = [
     (("rules", "tick_seconds"), -1.0),
     (("rules", "tick_seconds"), NAN),
     (("rules", "tick_seconds"), True),
-    (("terrain_resolution"), True),
+    (("terrain_resolution",), True),
     (("rules", "covers", 0, "radius"), 0.0),
     (("rules", "covers", 0, "radius"), NAN),
     (("rules", "covers", 0, "x"), INF),
@@ -124,10 +124,9 @@ REJECTED_FIELDS: list[tuple[tuple[str | int, ...], object]] = [
 def test_invalid_field_is_rejected_at_its_location(
     path: tuple[str | int, ...], value: object
 ) -> None:
-    location = path if isinstance(path, tuple) else (path,)
-    error = first_error(with_value(location, value))
+    error = first_error(with_value(path, value))
 
-    assert tuple(error["loc"])[: len(location)] == location
+    assert tuple(error["loc"])[: len(path)] == path
 
 
 @pytest.mark.parametrize(
