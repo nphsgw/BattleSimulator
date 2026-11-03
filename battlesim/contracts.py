@@ -78,6 +78,8 @@ class BattleRules:
     objectives: tuple[ObjectiveZone, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.version != RULES_VERSION:
+            raise ValueError(f"rules version must be {RULES_VERSION!r}")
         boolean_fields = (
             self.simultaneous,
             self.line_of_sight,

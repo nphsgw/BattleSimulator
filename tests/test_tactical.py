@@ -832,3 +832,18 @@ def test_for_trial_varies_only_the_requested_subsystems():
     assert draw(2, {"combat"}, "placement") == draw(3, {"combat"}, "placement")
     assert draw(2, {"placement"}, "hit") == draw(3, {"placement"}, "hit")
     assert draw(2, {"placement"}, "placement") != draw(3, {"placement"}, "placement")
+
+
+def test_battle_rules_reject_a_version_other_than_the_code_constant():
+    """Claim: result rules_version is provenance of the rules actually run, so
+    BattleRules refuses any other version (docs/current-spec.md, Battle `rules`).
+    Rejects relabelling a run through the Python API.
+    """
+    assert bsm.BattleRules().version == "1.0"
+    for bad in ("9.9", "", "1.0.0"):
+        try:
+            bsm.BattleRules(version=bad)
+        except ValueError as error:
+            assert "version" in str(error)
+        else:
+            raise AssertionError(f"version {bad!r} was accepted")

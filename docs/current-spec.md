@@ -52,6 +52,8 @@
 - `rules`
   型: `BattleRules | None`
   内容: tick、終了条件、空間ルール、objectiveを含むrules version 1設定
+  `BattleRules.version` はコード定数 `RULES_VERSION` 以外を受け付けない
+  (`ValueError`)。実際に動かすルールと結果の `rules_version` を食い違わせないため
 
 主な公開メソッド:
 - `create_army(army_set)`
