@@ -18,6 +18,17 @@ collections as canonical JSON strings in tabular exports. Missing measurements u
 null rather than sentinel numbers. Timeout and stalemate remain separate labels and
 must not be converted to wins.
 
+`validate_results` reports every problem rather than stopping at the first, with at
+most one `invalid_numeric_state` and one `invalid_survivor_count` per team, and the
+order of its issues is unspecified. It reports `invalid_numeric_state` for a team
+when `remaining_hp`, `remaining_armor`, `damage_dealt`, `damage_received`,
+`movement`, or `spatial_dispersion` is negative or not finite, when
+`force_exchange_ratio` is neither null nor a finite non-negative value, or when
+`shots`, `hits`, `kills`, `high_ground_ticks`, `cover_ticks`, or `objective_ticks`
+is negative. A `remaining_units` outside 0 to `initial_units` is
+`invalid_survivor_count` instead. Apart from that bound, relations between quantities
+(for example hits against shots) are not checked.
+
 Train, validation, test, and out-of-distribution partitions are made by scenario
 family, never only by seed.
 

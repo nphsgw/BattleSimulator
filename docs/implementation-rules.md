@@ -62,6 +62,8 @@
 - 入力空間が広い制約には Hypothesis によるproperty-based testを使用する
 - 統計的性質は固定 seed 集合、許容差、sample 数をテスト名または docs に記録する
 - 平行移動・尺度・単調性は成立条件を限定した micro scenario で検証する
+- 検出器のテストは、検出コードごとに同じ軸(帰属、全チーム、複数同時発生)で揃え、
+  一部のコードだけを強く検査しない
 
 ### Test Change Review
 

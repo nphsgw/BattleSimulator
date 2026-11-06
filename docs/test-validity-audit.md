@@ -29,6 +29,7 @@
 | `test_tactical.py` | `simulation-rules.md`, `model-contract.md`, `validation-plan.md` | deterministic、metamorphic、statistical、micro scenarioを併用。RNG stream分離とresult version契約を追加 |
 | `test_targeting.py` | `simulation-rules.md` | 小さな固定matrixと尺度変換でabsolute index、durability、doctrineを検査しており妥当 |
 | `test_terrain.py` | `simulation-rules.md`, `current-spec.md` | 不正入力と固定関数によるshape・有限性・flat化を検査しており妥当 |
+| `test_validation.py` | `current-spec.md`(validate_results), `dataset-contract.md` | 2026-11-06に追記。検出コードごとに手で壊した結果を与え、検査対象フィールドを1つずつ・チームごとに壊す。0と0に最も近い負の浮動小数点数(`-math.ulp(0.0)`)、NaN/無限大、`trial_id`の帰属、複数の問題の同時報告を検査する。誤検出は固定の4シナリオ×seed 0, 1, 2の実結果で確かめる。量どうしの関係(`hits <= shots`)と、地形・objectiveのtickが正の実結果は非対象。値に任意の上限を足す誤実装の検査は、閾値を変えれば必ずすり抜ける変異で完了の基準を置けないため、2026-11-06のレビュー裁定で見送った |
 | `test_viewmodel.py` | `visualization-rules.md` | 手書きframeから独立した期待値を検査しており妥当 |
 
 今回確認した範囲に、production helperで同じ値を計算する明白な自己証明テストは
@@ -49,6 +50,13 @@
 | 乱数系列共有 | 全subsystemへ同一Generator instanceを割り当て | `test_named_random_streams_are_isolated_between_subsystems` |
 | version欠落 | resultの`rules_version`を空文字へ変更 | `test_result_records_version_seed_and_termination_contract` |
 | 終了理由固定 | resultの終了理由を常に`timeout`へ変更 | `test_simultaneous_damage_allows_mutual_destruction`, `test_timeout_and_stalemate_are_distinct` |
+| 検出器の欠落(2026-11-06) | `validate_results`で`spatial_dispersion`の検査を除去、比率の有限性検査を除去、整数カウント検査を先頭2つへ縮小、連続値の負値境界を`< -0.5`・`< -1e-12`・`< -1e-300`へ変更、比率の境界を`>= -1e-12`へ変更、先頭チームのみ検査 | `test_negative_or_non_finite_state_is_reported_for_every_measured_field`, `test_force_exchange_ratio_must_be_null_or_finite_non_negative`, `test_negative_integer_count_is_reported_for_every_count_field` |
+| trial_id帰属(2026-11-06) | `invalid_numeric_state`のtrial_idを先頭結果のものへ、`duplicate_trial`のtrial_idをNone、先頭結果、末尾結果のものへ、`unknown_winner`と`invalid_survivor_count`のtrial_idをNoneおよび先頭結果のものへ変更 | `test_issue_carries_trial_id_of_the_offending_result_only` |
+| 報告の打ち切り(2026-11-06) | 先頭のissueだけを返す、不正なteamを1つ見つけたら残りのteamを飛ばす、不正な結果を見つけたら残りの結果の検査を飛ばす、survivor検査を数値検査の`elif`にする | `test_every_problem_is_reported_without_stopping_at_the_first` |
+| コードをまたぐ報告と入力順(2026-11-06) | 重複の後や未知winnerの後に残りの検査を飛ばす、survivorを結果ごとに1件へ打ち切る、issueを一意化する、重複判定を直前の結果とだけ比較する、version比較を先頭2件または先頭と末尾に限定する | `test_all_issue_codes_are_reported_in_every_input_order` |
+| 件数の上限とwinner(2026-11-06) | 不正なフィールドごとにissueを出す、全winnerが未知のときだけ報告する、先頭のwinnerだけ確認する | `test_one_team_gets_one_numeric_issue_however_many_fields_are_bad`, `test_winner_absent_from_team_results_is_reported` |
+| 実結果の誤検出(2026-11-06) | `force_exchange_ratio`に上限3、`spatial_dispersion`に上限1、`movement`を正なら不正、`shots`に上限10を追加 | `test_real_simulator_results_report_no_issue` |
+| チームごとの検査(2026-11-06) | survivor検査を先頭チームに限定、生存している2番目のチームでだけ0を拒否 | `test_survivor_count_outside_bounds_is_reported`, `test_boundary_values_are_valid_one_field_at_a_time` |
 
 境界と有限性のmutationはexternal Pydantic modelを通過した後にdomain validationで
 拒否されたが、テストは信頼境界での拒否型が変わったことも検出した。これは境界で

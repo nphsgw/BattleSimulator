@@ -99,7 +99,9 @@
 - **resolved入力の一致**: 保存した配置座標と地形配列が、そのtrialで実際に使われた値
   と一致する(isolated micro scenarioで手計算できる配置を用いる)。
 - **整合**: 別ファイルの地形が `trial_id` で引け、欠損・重複があれば
-  `validate_results` 相当の検査で検出される。
+  `validate_results` 相当の検査で検出される。現行の `validate_results` が見るのは
+  結果単位の `trial_id` の重複までで、地形ファイルの欠損・重複を見る検出コードはない。
+  検出コードを広げるか別の検査にするかは、raw exportの実装時に決める。
 - 既存の `make check` が通り、`docs/dataset-contract.md` / `docs/model-contract.md` の
   更新が同じ変更に含まれる。
 

@@ -59,8 +59,23 @@ def validate_results(results: Iterable[BattleResult]) -> tuple[ValidationIssue, 
                 team.damage_dealt,
                 team.damage_received,
                 team.movement,
+                team.spatial_dispersion,
             )
-            if not np.isfinite(numeric).all() or min(numeric) < 0:
+            ratio = team.force_exchange_ratio
+            counts = (
+                team.shots,
+                team.hits,
+                team.kills,
+                team.high_ground_ticks,
+                team.cover_ticks,
+                team.objective_ticks,
+            )
+            if (
+                not np.isfinite(numeric).all()
+                or min(numeric) < 0
+                or (ratio is not None and not (np.isfinite(ratio) and ratio >= 0))
+                or min(counts) < 0
+            ):
                 issues.append(
                     ValidationIssue(
                         "invalid_numeric_state",

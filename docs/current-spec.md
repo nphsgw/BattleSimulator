@@ -513,6 +513,10 @@ legacy低レベルAIでは従来の絶対標高による射程・移動補正を
 - tick数、`termination_reason`, 0件以上の`winner_team_ids`
 - team別の初期・残存unit数、HP、armor、damage、shot、hit、kill、移動距離
 - 高所・cover・objective占有時間、空間的分散、損耗交換比
+- 空間的分散 `spatial_dispersion` は終了時の生存unitの重心からの距離の平均で、
+  生存unitが2体未満なら0.0
+- 損耗交換比 `force_exchange_ratio` は `damage_dealt / damage_received` で、
+  `damage_received` が0なら分母がないためNone
 - fixed-lengthのscenario input featuresとtrialごとのrandomized subsystem
 - `move`, `shot`, `hit`, `damage`, `kill`, `target`, `objective` event
 
@@ -524,6 +528,26 @@ legacy低レベルAIでは従来の絶対標高による射程・移動補正を
 - `validate_results()` はversion混在、重複、不正な状態量を検出する。検出コードは
   `mixed_versions`, `duplicate_trial`, `unknown_winner`, `invalid_numeric_state`,
   `invalid_survivor_count`
+- 各issueは問題のあった結果の`trial_id`を持つ。複数結果にまたがる`mixed_versions`
+  だけは`trial_id`がNoneになる
+- 問題は最初の1件で打ち切らず、すべて報告する。`invalid_numeric_state` と
+  `invalid_survivor_count` はteamごとに各1件までとする。issueの順序は定めない
+- `invalid_survivor_count` は `0 <= remaining_units <= initial_units` を満たさない
+  teamについて報告する
+- `invalid_numeric_state` はteamごとに次を検査する。`remaining_hp`,
+  `remaining_armor`, `damage_dealt`, `damage_received`, `movement`,
+  `spatial_dispersion` は有限かつ0以上、`force_exchange_ratio` はNoneまたは
+  有限かつ0以上、`shots`, `hits`, `kills`, `high_ground_ticks`, `cover_ticks`,
+  `objective_ticks` は0以上。0以上の根拠は各量の定義にある。HPとarmorは0を下限とし、
+  damage、movement、カウントは非負の量の累積、`spatial_dispersion` は距離の平均、
+  `force_exchange_ratio` は非負の量の商である。有限性とnullの扱いは
+  `docs/dataset-contract.md` のシリアライズ規定による。
+  `invalid_survivor_count` の範囲を除き、`hits <= shots` など量どうしの関係は
+  検査しない
+- `validate_results()` は値を検査し、型は検査しない。入力は型付きの `BattleResult`
+  を前提とするため、`force_exchange_ratio` のboolや `shots` のNaNは検出しない。
+  外部から復元した結果は、`docs/implementation-rules.md` の入力境界に従い
+  Pydantic strict modelで検証してから渡す
 - `sensitivity_analysis()` と `surrogate_frame()` は初期の代理モデル検証・入力を提供する
 
 ## Plotting And Export
