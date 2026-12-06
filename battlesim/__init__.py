@@ -26,10 +26,16 @@ from .contracts import (
     ObjectiveZone as ObjectiveZone,
 )
 from .contracts import (
+    ResolvedUnit as ResolvedUnit,
+)
+from .contracts import (
     TeamResult as TeamResult,
 )
 from .contracts import (
     TerminationReason as TerminationReason,
+)
+from .contracts import (
+    TrialInput as TrialInput,
 )
 from .dataset import (  # noqa: F401
     expand_parameter_sweep,
@@ -57,12 +63,14 @@ from .plot import (  # noqa: F401
 )
 from .scenario import ArmySpec as ArmySpec
 from .scenario import BattleScenario as BattleScenario
+from .scenario import UnitStats as UnitStats
 from .terra import Terrain as Terrain
 from .validation import (  # noqa: F401
     ValidationIssue,
     monte_carlo_summary,
     sensitivity_analysis,
     surrogate_frame,
+    validate_export,
     validate_results,
 )
 

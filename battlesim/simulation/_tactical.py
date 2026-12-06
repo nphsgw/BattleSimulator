@@ -793,8 +793,9 @@ def simulate_tactical(
         )
     team_results = tuple(team_results_list)
     randomization_key = ",".join(sorted(randomized_subsystems))
+    bounds_key = ",".join(repr(float(value)) for value in terrain.bounds_)
     trial_id = hashlib.sha256(
-        f"{scenario_id}:{streams.seed}:{rules.version}:{randomization_key}".encode()
+        f"{scenario_id}:{streams.seed}:{rules.version}:{randomization_key}:{bounds_key}".encode()
     ).hexdigest()
     assert termination is not None
     result = BattleResult(

@@ -6,11 +6,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pandas as pd
+
 from battlesim._battle import Battle
 from battlesim._scenario_input import (
     ArmySpecInput,
     BattleScenarioInput,
     check_position_parameters,
+    check_unit_table,
 )
 from battlesim.contracts import BattleRules, CoverZone, ObjectiveZone
 from battlesim.distrib import Composite, Sampling
@@ -131,6 +134,75 @@ class ArmySpec:
 
 
 @dataclass(frozen=True)
+class UnitStats:
+    """Inline unit stats; Battle validates the values as for a database file."""
+
+    name: str
+    allegiance: str
+    team_id: int
+    hp: float
+    armor: float
+    damage: float
+    accuracy: float
+    miss: float
+    movement_speed: float
+    range: float
+    attack_interval: float = 1.0
+    radius: float = 0.1
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name:
+            raise ValueError("unit name must be a non-empty string")
+        if not isinstance(self.allegiance, str) or not self.allegiance:
+            raise ValueError("unit allegiance must be a non-empty string")
+        if type(self.team_id) is not int or not 0 <= self.team_id <= 255:
+            raise ValueError("unit team_id must be an integer in [0, 255]")
+        numeric = (
+            self.hp,
+            self.armor,
+            self.damage,
+            self.accuracy,
+            self.miss,
+            self.movement_speed,
+            self.range,
+            self.attack_interval,
+            self.radius,
+        )
+        if any(
+            isinstance(value, bool) or not math.isfinite(value) for value in numeric
+        ):
+            raise ValueError("unit numeric stats must be finite numbers")
+        if self.hp <= 0 or self.range <= 0 or self.radius <= 0:
+            raise ValueError("unit hp, range, and radius must be positive")
+        if self.armor < 0 or self.damage < 0 or self.movement_speed < 0:
+            raise ValueError(
+                "unit armor, damage, and movement_speed must be non-negative"
+            )
+        if not 0 <= self.accuracy <= 100 or not 0 <= self.miss <= 100:
+            raise ValueError("unit accuracy and miss must be in [0, 100]")
+        if self.attack_interval < 1:
+            raise ValueError("unit attack_interval must be at least 1")
+
+
+def _unit_frame(units: tuple[UnitStats, ...]) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "Name": [unit.name for unit in units],
+            "Allegiance": [unit.allegiance for unit in units],
+            "HP": [unit.hp for unit in units],
+            "Armor": [unit.armor for unit in units],
+            "Damage": [unit.damage for unit in units],
+            "Accuracy": [unit.accuracy for unit in units],
+            "Miss": [unit.miss for unit in units],
+            "Movement Speed": [unit.movement_speed for unit in units],
+            "Range": [unit.range for unit in units],
+            "Attack Interval": [unit.attack_interval for unit in units],
+            "Radius": [unit.radius for unit in units],
+        }
+    )
+
+
+@dataclass(frozen=True)
 class BattleScenario:
     """Complete input required to construct and run a battle."""
 
@@ -142,12 +214,17 @@ class BattleScenario:
     seed: int = 0
     family: str = "default"
     rules: BattleRules = field(default_factory=BattleRules)
+    units: tuple[UnitStats, ...] | None = None
 
     def __post_init__(self) -> None:
         if len(self.armies) < 2 or not all(
             isinstance(army, ArmySpec) for army in self.armies
         ):
             raise ValueError("scenario must contain at least two armies")
+        if self.units is not None:
+            if self.database is not None:
+                raise ValueError("scenario must not set both database and units")
+            check_unit_table(self.units, (army.name for army in self.armies))
         if len(self.bounds) != 4 or not all(
             math.isfinite(value) for value in self.bounds
         ):
@@ -250,6 +327,27 @@ class BattleScenario:
                 for army in validated.armies
             ),
             database=database,
+            units=(
+                None
+                if validated.units is None
+                else tuple(
+                    UnitStats(
+                        name=unit.name,
+                        allegiance=unit.allegiance,
+                        team_id=unit.team_id,
+                        hp=unit.hp,
+                        armor=unit.armor,
+                        damage=unit.damage,
+                        accuracy=unit.accuracy,
+                        miss=unit.miss,
+                        movement_speed=unit.movement_speed,
+                        range=unit.range,
+                        attack_interval=unit.attack_interval,
+                        radius=unit.radius,
+                    )
+                    for unit in validated.units
+                )
+            ),
             bounds=(
                 validated.bounds[0],
                 validated.bounds[1],
@@ -270,25 +368,43 @@ class BattleScenario:
             data = tomllib.load(stream)
         return cls.from_mapping(data, base_directory=path.resolve().parent)
 
-    def run(self, *, seed: int | None = None) -> Battle:
+    def build(self, *, seed: int | None = None) -> Battle:
         selected_seed = self.seed if seed is None else seed
-        battle = (
-            Battle(
+        if self.units is not None:
+            battle = Battle(
+                _unit_frame(self.units),
+                bounds=self.bounds,
+                use_tqdm=False,
+                seed=selected_seed,
+                rules=self.rules,
+            )
+            # Team IDs come from the table, not from factorizing its row order.
+            battle.db_["allegiance_int"] = [unit.team_id for unit in self.units]
+        elif self.database is not None:
+            battle = Battle(
                 self.database,
                 bounds=self.bounds,
                 use_tqdm=False,
                 seed=selected_seed,
                 rules=self.rules,
             )
-            if self.database is not None
-            else Battle(
+        else:
+            battle = Battle(
                 bounds=self.bounds,
                 use_tqdm=False,
                 seed=selected_seed,
                 rules=self.rules,
             )
-        )
         battle.create_army([army.to_composite() for army in self.armies])
         battle.apply_terrain(self.terrain, res=self.terrain_resolution)
+        return battle
+
+    def scenario_id(self) -> str:
+        """Canonical scenario identifier, independent of registration order and DB path."""
+        return self.build()._scenario_id(self.rules)
+
+    def run(self, *, seed: int | None = None) -> Battle:
+        selected_seed = self.seed if seed is None else seed
+        battle = self.build(seed=selected_seed)
         battle.simulate(seed=selected_seed)
         return battle

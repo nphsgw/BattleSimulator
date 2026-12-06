@@ -12,6 +12,20 @@ from numba import njit  # type: ignore[attr-defined]  # numba: 型情報なし
 
 
 @njit
+def _noise_at(noise, row: int, column: int) -> float:
+    """Read `noise` as flat C-order memory, wrapping past the end of the buffer.
+
+    Rows and columns are swapped relative to the array's shape on non-square maps,
+    so positions can pass the end of a row or of the whole array. Reading by flat
+    position keeps every value that lay inside the buffer; numba does not check
+    bounds, and reading beyond the buffer returned arbitrary memory.
+    """
+    rows, columns = noise.shape
+    position = (row * columns + column) % (rows * columns)
+    return noise[position // columns, position % columns]
+
+
+@njit
 def smooth_noise(
     noise, x: int, y: int, noisewidth: int = 100, noiseheight: int = 100
 ) -> float:
@@ -27,10 +41,10 @@ def smooth_noise(
     y2 = (y1 + noiseheight - 1) % noiseheight
     # smooth the noise with bilinear interpolation
     val = 0.0
-    val += fractX * fractY * noise[y1, x1]
-    val += (1 - fractX) * fractY * noise[y1, x2]
-    val += fractX * (1 - fractY) * noise[y2, x1]
-    val += (1 - fractX) * (1 - fractY) * noise[y2, x2]
+    val += fractX * fractY * _noise_at(noise, y1, x1)
+    val += (1 - fractX) * fractY * _noise_at(noise, y1, x2)
+    val += fractX * (1 - fractY) * _noise_at(noise, y2, x1)
+    val += (1 - fractX) * (1 - fractY) * _noise_at(noise, y2, x2)
     return val
 
 

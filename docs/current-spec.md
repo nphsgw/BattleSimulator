@@ -130,6 +130,10 @@
   結果の `rules_version` は実行したルールを表す来歴であり、入力で指定できる値に
   すると実際のルールと食い違うため、常にコード定数 `RULES_VERSION` を記録する
 - scenarioの明示配置は有限値かつbounds内でなければならず、scenario IDへ含まれる
+- TOML scenarioは `database` の代わりに `units`(unit能力値と `team_id` の表)を
+  受け付ける。dataset行の `scenario_json` から復元するための入力で、`database` との
+  同時指定、名前の大文字小文字違いの重複、allegianceと `team_id` の不一致、
+  表にないarmy名を拒否する
 
 ### `Sampling`
 NumPy の乱数分布をラップするクラス。
@@ -517,12 +521,19 @@ legacy低レベルAIでは従来の絶対標高による射程・移動補正を
   生存unitが2体未満なら0.0
 - 損耗交換比 `force_exchange_ratio` は `damage_dealt / damage_received` で、
   `damage_received` が0なら分母がないためNone
-- fixed-lengthのscenario input featuresとtrialごとのrandomized subsystem
+- fixed-lengthのscenario input features(メモリ上のみ。datasetへは出力しない)と
+  trialごとのrandomized subsystem
+- `trial_input`: 正規化scenario JSON、実配置、実bounds、地形配列(メモリ上のみ。
+  `to_dict()` と等値比較の対象外)
 - `move`, `shot`, `hit`, `damage`, `kill`, `target`, `objective` event
 
 ### Dataset And Validation
 - `run_batch()` はscenario familyごとのtrialを実行し、trial IDで再開・重複排除する
-- `export_results()` はCSV、JSONL、Parquetへversion付き集約値を保存する
+- `export_results()` はCSV、JSONL、Parquetへversion付き集約値と生入力を保存し、
+  地形配列を `<output>.terrain.npz` へ保存する。`include_events=True` ならイベントを
+  `<output>.events.jsonl` へ保存する(`run_batch()` も同じ)。列と形式は
+  `docs/dataset-contract.md` を正とする
+- `validate_export()` は書き出したtableと地形archiveの対応を検査する
 - `scenario_family_partition()` はfamilyをtrain/validation/test/OODへ固定分割する
 - `wilson_interval()` と `monte_carlo_summary()` は勝率の不確実性を返す
 - `validate_results()` はversion混在、重複、不正な状態量を検出する。検出コードは

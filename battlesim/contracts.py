@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
+import numpy as np
+from numpy.typing import NDArray
+
 RULES_VERSION = "1.1"
 RESULT_SCHEMA_VERSION = "1.0"
-DATASET_SCHEMA_VERSION = "1.0"
+DATASET_SCHEMA_VERSION = "2.0"
 
 
 class TerminationReason(StrEnum):
@@ -133,6 +136,33 @@ class TeamResult:
 
 
 @dataclass(frozen=True)
+class ResolvedUnit:
+    """One unit as a trial actually started."""
+
+    stable_id: int
+    team_id: int
+    unit: str
+    x: float
+    y: float
+
+
+@dataclass(frozen=True, eq=False)
+class TrialInput:
+    """Exact inputs of one trial, kept in memory until a dataset export.
+
+    See docs/dataset-contract.md (Raw Inputs). `units` is in stable-ID order and
+    `terrain` is a read-only view that may be shared between trials.
+    """
+
+    scenario_json: str
+    units: tuple[ResolvedUnit, ...]
+    bounds: tuple[float, float, float, float]
+    terrain: NDArray[np.float64]
+    replayable: bool
+    events_recorded: bool
+
+
+@dataclass(frozen=True)
 class BattleResult:
     """Versioned, serialization-friendly simulation result."""
 
@@ -150,13 +180,16 @@ class BattleResult:
     scenario_features: dict[str, Any] = field(default_factory=dict)
     randomized_subsystems: tuple[str, ...] = ()
     events: tuple[BattleEvent, ...] = ()
+    trial_input: TrialInput | None = field(default=None, repr=False, compare=False)
 
     @property
     def decided(self) -> bool:
         return bool(self.winner_team_ids)
 
     def to_dict(self, *, include_events: bool = True) -> dict[str, Any]:
-        record = asdict(self)
+        # trial_input is in-memory only and would otherwise deep-copy the terrain.
+        record = asdict(replace(self, trial_input=None))
+        record.pop("trial_input")
         record["termination_reason"] = self.termination_reason.value
         if not include_events:
             record.pop("events")

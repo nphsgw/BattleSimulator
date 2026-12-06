@@ -13,6 +13,8 @@ import pytest
 
 # import local
 import battlesim as bsm
+from battlesim.terra import Terrain
+from battlesim.terra._noise import create_perlin_map
 
 
 def test_define_terrain():
@@ -95,3 +97,81 @@ def test_generate_normalizes_constant_function_to_flat_terrain():
 
     assert terrain.Z_ is not None
     assert np.array_equal(terrain.Z_, np.zeros((4, 2)))
+
+
+@pytest.mark.parametrize("shape", [(110, 130), (30, 60), (4, 9)])
+def test_terrain_taller_than_wide_is_finite_and_repeatable(
+    shape: tuple[int, int],
+) -> None:
+    """Regression: dim_y > dim_x read beyond the noise buffer (numba has no bounds check).
+
+    Before the fix every seed gave NaN heights in 40 of 40 runs and repeats could differ.
+    Stale values are left on the heap between runs, as a real process would.
+    Claim: docs/simulation-rules.md seed reproducibility. Non-goal: terrain realism.
+    """
+    dim_x, dim_y = shape
+
+    def generate(seed: int) -> np.ndarray:
+        terrain = Terrain((0.0, dim_x / 10, 0.0, dim_y / 10), res=0.1, form="contour")
+        heights = terrain.generate(rng=np.random.default_rng(seed)).Z_
+        assert heights is not None
+        return heights
+
+    for seed in range(5):
+        first = generate(seed)
+        stale = [np.full((dim_x, dim_y + 7), 1e308) for _ in range(5)]
+        del stale
+        second = generate(seed)
+
+        assert first.shape == shape
+        assert np.isfinite(first).all()
+        np.testing.assert_array_equal(first, second)
+        assert first.min() == 0.0
+        assert first.max() == 1.0
+
+
+@pytest.mark.parametrize("shape", [(6, 6), (9, 4), (12, 5)])
+def test_terrain_values_inside_the_buffer_are_unchanged(
+    shape: tuple[int, int],
+) -> None:
+    """Rules 1.1 terrain must not move: square and wider maps stay bit-identical.
+
+    Independent reference: the pre-fix formula in plain Python, reading flat C-order
+    memory as numba's unchecked `noise[row, column]` did. Every position stays inside
+    the buffer for these shapes, which the assertion below checks.
+    Detects: swapping to `noise[x, y]` or per-axis wrapping, both of which would move
+    results without a rules version change.
+    """
+    dim_x, dim_y = shape
+    scale = max(dim_x // 3, 1)
+    base = np.random.default_rng(7).random(shape)
+    flat = base.ravel()
+
+    def read(row: int, column: int) -> float:
+        position = row * dim_y + column
+        assert position < flat.size
+        return float(flat[position])
+
+    def smooth(x: float, y: float) -> float:
+        fx, fy = x - int(x), y - int(y)
+        x1, y1 = (int(x) + dim_x) % dim_x, (int(y) + dim_y) % dim_y
+        x2, y2 = (x1 + dim_x - 1) % dim_x, (y1 + dim_y - 1) % dim_y
+        return (
+            fx * fy * read(y1, x1)
+            + (1 - fx) * fy * read(y1, x2)
+            + fx * (1 - fy) * read(y2, x1)
+            + (1 - fx) * (1 - fy) * read(y2, x2)
+        )
+
+    expected = np.empty(shape)
+    for x in range(dim_x):
+        for y in range(dim_y):
+            total, size = 0.0, float(scale)
+            while size >= 1:
+                total += smooth(x / size, y / size) * size
+                size /= 2.0
+            expected[x, y] = 128 * total / scale
+
+    actual = create_perlin_map(dim_x, dim_y, scale, np.random.default_rng(7))
+
+    np.testing.assert_array_equal(actual, expected)

@@ -45,8 +45,8 @@ def test_manifest_records_versions_and_environment_and_caller_domains(tmp_path):
     """Contract: manifest names rules/schema/simulator versions and environment.
 
     Claim: docs/dataset-contract.md manifest fields are written by run_batch.
-    Expected values are literals from the contract ("1.1" rules and "1.0" schema
-    versions, root seed 4, 2 replicates), not read from production constants. Caller keys merge last.
+    Expected values are literals from the contract ("1.1" rules, "2.0" dataset and
+    "1.0" result schema versions, root seed 4, 2 replicates), not read from production constants. Caller keys merge last.
     Detects: manifest omitting versions or environment; caller domains dropped.
     Non-goal: concrete environment version strings (machine dependent).
     """
@@ -63,20 +63,22 @@ def test_manifest_records_versions_and_environment_and_caller_domains(tmp_path):
         output.with_suffix(".csv.manifest.json").read_text(encoding="utf-8")
     )
 
-    assert manifest["schema_version"] == "1.0"
+    assert manifest["schema_version"] == "2.0"
     assert manifest["result_schema_version"] == "1.0"
     assert manifest["rules_version"] == "1.1"
     assert manifest["simulator_version"] == bsm.__version__
     assert manifest["root_seed"] == 4
     assert manifest["replicates_per_scenario"] == 2
     assert manifest["rows"] == 2
+    assert manifest["terrain_file"] == "trials.csv.terrain.npz"
+    assert manifest["events_file"] is None
     assert manifest["parameter_domains"] == {"count": [1, 2]}
     environment = manifest["package_environment"]
     assert set(environment) == {"python", "numpy", "pandas"}
     assert all(isinstance(value, str) and value for value in environment.values())
 
 
-def test_surrogate_frame_has_fixed_aggregate_features():
+def test_surrogate_frame_adds_outcome_ratios_without_aggregate_inputs():
     battle = _scenario().run(seed=5)
     assert battle.result_ is not None
 
@@ -85,7 +87,8 @@ def test_surrogate_frame_has_fixed_aggregate_features():
     assert frame.loc[0, "scenario_family"] == "small-duel"
     assert frame.loc[0, "partition"] in {"train", "validation", "test", "ood"}
     assert 0 <= float(cast(Any, frame.loc[0, "hit_rate"])) <= 1
-    assert "input_mean_threat_damage_weight" in frame
+    assert not [column for column in frame if column.startswith("input_")]
+    assert "scenario_features" not in frame
     assert not bsm.validate_results([battle.result_])
 
 

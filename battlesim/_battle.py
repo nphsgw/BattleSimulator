@@ -8,15 +8,23 @@ import hashlib
 import json
 import warnings
 from collections.abc import Callable
-from numbers import Integral
+from dataclasses import replace
+from numbers import Integral, Real
 from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 from matplotlib import colors
 from numpy.typing import NDArray
+from pydantic import ValidationError
 
-from battlesim.contracts import BattleResult, BattleRules
+from battlesim._scenario_input import BattleScenarioInput
+from battlesim.contracts import (
+    BattleResult,
+    BattleRules,
+    ResolvedUnit,
+    TrialInput,
+)
 from battlesim.plot._simplot import quiver_fight
 from battlesim.randomness import RandomStreams, derive_trial_seed
 from battlesim.simulation._tactical import (
@@ -29,7 +37,7 @@ from battlesim.terra import Terrain
 from . import _utils
 from .__defaults import default_db
 from ._version import __version__
-from .distrib import Composite
+from .distrib import Composite, Sampling
 from .simulation import _ai as AI
 from .simulation import _target
 
@@ -98,6 +106,8 @@ class Battle:
         self.db_.index = self.db_.index.str.lower()
         # initialise a terra
         self._T = Terrain(bounds, res=0.1, form=None)
+        # (bounds before expansion, bounds after the latest expansion)
+        self._bounds_expansion: tuple[TUPLE4, TUPLE4] | None = None
         # design a list of composites
         self._comps: list[Composite] | None = None
         self._decision_map = {"aggressive": 0, "hit_and_run": 1}
@@ -215,7 +225,15 @@ class Battle:
                 UserWarning,
                 stacklevel=2,
             )
+            self._bounds_expansion = (self._configured_bounds(), expanded)
             self.T_.bounds_ = expanded
+
+    def _configured_bounds(self) -> TUPLE4:
+        """Bounds as configured, before any expansion to contain sampled units."""
+        expansion = self._bounds_expansion
+        if expansion is not None and expansion[1] == self.T_.bounds_:
+            return expansion[0]
+        return self.T_.bounds_
 
     @staticmethod
     def _sample_positions(sampling, n: int, rng: np.random.Generator) -> np.ndarray:
@@ -375,84 +393,166 @@ class Battle:
                     target = int(tied[np.argmin(matrix["stable_id"][tied])])
                 matrix["target"][actor] = target
 
-    def _scenario_id(self, rules: BattleRules | None = None) -> str:
-        selected_rules = self.rules if rules is None else rules
+    def _normalized_army(self, comp: Composite) -> dict[str, Any]:
+        positions = comp.initial_positions
+        army: dict[str, Any] = {
+            "name": comp.name.lower(),
+            "count": int(comp.n),
+            "initial_positions": (
+                None
+                if positions is None
+                else [{"x": float(x), "y": float(y)} for x, y in positions]
+            ),
+            "init_ai": comp.init_ai,
+            "rolling_ai": comp.rolling_ai,
+            "decision_ai": comp.decision_ai,
+            "doctrine_weights": [float(weight) for weight in comp.doctrine_weights],
+        }
+        sampler = comp.pos
+        if isinstance(sampler, Sampling) and all(
+            isinstance(arg, Real)
+            and not isinstance(arg, (bool, np.bool_))
+            and np.isfinite(float(arg))
+            for arg in sampler.args
+        ):
+            army["position_distribution"] = sampler.name
+            army["position_parameters"] = [
+                float(cast(Real, arg)) for arg in sampler.args
+            ]
+        else:
+            army["position_sampler"] = repr(sampler)
+        return army
+
+    def _normalized_scenario(self, rules: BattleRules) -> dict[str, Any]:
+        """The scenario as stored in `scenario_json` (docs/dataset-contract.md)."""
         assert self._comps is not None
-        unit_names = sorted({comp.name.casefold() for comp in self._comps})
-        stat_columns = (
-            "Allegiance",
-            "HP",
-            "Armor",
-            "Damage",
-            "Accuracy",
-            "Miss",
-            "Movement Speed",
-            "Range",
-            "Attack Interval",
-            "Radius",
-        )
-        payload = {
+
+        def stat(unit_name: str, column: str) -> float:
+            return float(cast(Any, self.db_.loc[unit_name, column]))
+
+        return {
             "armies": [
-                {
-                    "name": comp.name.casefold(),
-                    "n": comp.n,
-                    "position": repr(comp.pos),
-                    "initial_positions": comp.initial_positions,
-                    "init_ai": comp.init_ai,
-                    "rolling_ai": comp.rolling_ai,
-                    "decision_ai": comp.decision_ai,
-                    "doctrine_weights": comp.doctrine_weights,
-                }
-                for comp in (
-                    self._comps[index] for index in self._canonical_group_order()
-                )
+                self._normalized_army(self._comps[index])
+                for index in self._canonical_group_order()
             ],
-            "unit_stats": {
-                unit_name: {
-                    column: (
-                        str(self.db_.loc[unit_name, column])
-                        if column == "Allegiance"
-                        else float(cast(Any, self.db_.loc[unit_name, column]))
-                    )
-                    for column in stat_columns
+            "units": [
+                {
+                    "name": unit_name,
+                    "allegiance": str(self.db_.loc[unit_name, "Allegiance"]),
+                    "team_id": int(
+                        cast(Any, self.db_.loc[unit_name, "allegiance_int"])
+                    ),
+                    "hp": stat(unit_name, "HP"),
+                    "armor": stat(unit_name, "Armor"),
+                    "damage": stat(unit_name, "Damage"),
+                    "accuracy": stat(unit_name, "Accuracy"),
+                    "miss": stat(unit_name, "Miss"),
+                    "movement_speed": stat(unit_name, "Movement Speed"),
+                    "range": stat(unit_name, "Range"),
+                    "attack_interval": stat(unit_name, "Attack Interval"),
+                    "radius": stat(unit_name, "Radius"),
                 }
-                for unit_name in unit_names
-            },
-            "bounds": self.bounds_,
+                for unit_name in sorted(set(self._unit_roster))
+            ],
+            "bounds": [float(value) for value in self._configured_bounds()],
             "terrain": self.T_.form_,
-            "terrain_resolution": self.T_.res_,
+            "terrain_resolution": float(self.T_.res_),
             "rules": {
-                "version": selected_rules.version,
-                "tick_seconds": selected_rules.tick_seconds,
-                "max_ticks": selected_rules.max_ticks,
-                "stalemate_ticks": selected_rules.stalemate_ticks,
-                "line_of_sight": selected_rules.line_of_sight,
-                "collision": selected_rules.collision,
-                "slope_movement": selected_rules.slope_movement,
+                "tick_seconds": float(rules.tick_seconds),
+                "max_ticks": int(rules.max_ticks),
+                "stalemate_ticks": int(rules.stalemate_ticks),
+                "simultaneous": bool(rules.simultaneous),
+                "line_of_sight": bool(rules.line_of_sight),
+                "collision": bool(rules.collision),
+                "slope_movement": bool(rules.slope_movement),
                 "covers": [
                     {
-                        "x": cover.x,
-                        "y": cover.y,
-                        "radius": cover.radius,
-                        "hit_multiplier": cover.hit_multiplier,
+                        "x": float(cover.x),
+                        "y": float(cover.y),
+                        "radius": float(cover.radius),
+                        "hit_multiplier": float(cover.hit_multiplier),
                     }
-                    for cover in selected_rules.covers
+                    for cover in rules.covers
                 ],
                 "objectives": [
                     {
-                        "x": objective.x,
-                        "y": objective.y,
-                        "radius": objective.radius,
-                        "capture_ticks": objective.capture_ticks,
+                        "x": float(objective.x),
+                        "y": float(objective.y),
+                        "radius": float(objective.radius),
+                        "capture_ticks": int(objective.capture_ticks),
                     }
-                    for objective in selected_rules.objectives
+                    for objective in rules.objectives
                 ],
             },
         }
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+
+    def _scenario_json(self, rules: BattleRules) -> str:
+        return json.dumps(
+            self._normalized_scenario(rules),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+            allow_nan=False,
         )
+
+    def _scenario_id(self, rules: BattleRules | None = None) -> str:
+        selected_rules = self.rules if rules is None else rules
+        canonical = self._scenario_json(selected_rules)
         return hashlib.sha256(canonical.encode()).hexdigest()
+
+    def _scenario_json_restores_run(self, scenario_json: str) -> bool:
+        """Whether `BattleScenario` can rebuild this scenario from its JSON alone."""
+        assert self._comps is not None
+        # Group order ties break on repr(), which differs between 1 and 1.0.
+        if not all(
+            isinstance(comp.pos, Sampling)
+            and all(type(arg) is float for arg in comp.pos.args)
+            for comp in self._comps
+        ):
+            return False
+        try:
+            BattleScenarioInput.model_validate(json.loads(scenario_json))
+        except ValidationError:
+            return False
+        return True
+
+    def _trial_input(
+        self,
+        matrix: np.ndarray,
+        terrain: NDArray[np.float64],
+        scenario_json: str,
+        *,
+        replayable: bool,
+        events_recorded: bool,
+    ) -> TrialInput:
+        """Exact inputs of one trial; `matrix` is its state before the first tick."""
+        assert self._comps is not None
+        names = np.repeat(np.asarray(self._unit_roster), self._unit_n)
+        order = np.argsort(matrix["stable_id"], kind="stable")
+        view = terrain.view()
+        view.setflags(write=False)
+        return TrialInput(
+            scenario_json=scenario_json,
+            units=tuple(
+                ResolvedUnit(
+                    stable_id=int(matrix["stable_id"][index]),
+                    team_id=int(matrix["team"][index]),
+                    unit=str(names[index]),
+                    x=float(matrix["x"][index]),
+                    y=float(matrix["y"][index]),
+                )
+                for index in order
+            ),
+            bounds=(
+                float(self.T_.bounds_[0]),
+                float(self.T_.bounds_[1]),
+                float(self.T_.bounds_[2]),
+                float(self.T_.bounds_[3]),
+            ),
+            terrain=view,
+            replayable=replayable,
+            events_recorded=events_recorded,
+        )
 
     def _scenario_features(self, matrix: np.ndarray, rules: BattleRules) -> dict:
         """Fixed-length numeric inputs for the first surrogate representation.
@@ -522,6 +622,7 @@ class Battle:
         else:
             self._check_bounds_to_M(b)
             self.T_.bounds_ = b
+        self._bounds_expansion = None
 
     @property
     def M_(self) -> np.ndarray | None:
@@ -593,6 +694,7 @@ class Battle:
             .loc[lambda frame: frame["allegiance_int"].isin(teams)]
             .drop_duplicates()
             .set_index("allegiance_int")["Allegiance"]
+            .sort_index()
         )
 
     @property
@@ -693,6 +795,7 @@ class Battle:
 
         if isinstance(t, Terrain):
             self._T = t
+            self._bounds_expansion = None
             return self
         elif t in [None, "grid", "contour"]:
             # add function to t
@@ -743,6 +846,8 @@ class Battle:
             )
             return self.sim_
 
+        # An earlier run on this Battle may already have widened the bounds.
+        starts_from_configured = self.T_.bounds_ == self._configured_bounds()
         # set up M matrix from composition info
         streams = RandomStreams.from_seed(selected_seed)
         self._presim(streams, selected_rules)
@@ -750,6 +855,17 @@ class Battle:
         assert matrix is not None
         # re-generate terrain.
         self.T_.generate(rng=streams.generator("terrain"))
+        generated_terrain = self.T_.Z_
+        assert generated_terrain is not None
+        scenario_json = self._scenario_json(selected_rules)
+        trial_input = self._trial_input(
+            matrix,
+            generated_terrain,
+            scenario_json,
+            replayable=starts_from_configured
+            and self._scenario_json_restores_run(scenario_json),
+            events_recorded=True,
+        )
         run = simulate_tactical(
             matrix,
             self.T_,
@@ -767,9 +883,10 @@ class Battle:
                 int(team): str(label) for team, label in self.allegiances_.items()
             },
         )
+        result = replace(run.result, trial_input=trial_input)
         self._sim = run.frames
-        self._result = run.result
-        self._results = (run.result,)
+        self._result = result
+        self._results = (result,)
         return self.sim_
 
     def simulate_k(
@@ -778,6 +895,7 @@ class Battle:
         *,
         seed: int | None = None,
         randomize: tuple[str, ...] = ("combat",),
+        record_events: bool = False,
     ):
         """
         Runs the 'simulate_battle' algorithm 'k' times. Creates and passes a copy
@@ -787,6 +905,8 @@ class Battle:
         --------
         k : int
             The number of iterations. Must be at least 1.
+        record_events : bool, default=False
+            Keep each trial's event log, as a dataset export with events requires.
         **kwargs : dict
             keyword arguments to pass to simulate_battle.
 
@@ -805,6 +925,8 @@ class Battle:
             isinstance(name, str) for name in randomize
         ):
             raise TypeError("randomize must be a tuple of strings")
+        if type(record_events) is not bool:
+            raise TypeError("record_events must be a boolean")
         self._is_instantiated()
         allowed_randomization = {"placement", "terrain", "combat"}
         unknown = set(randomize) - allowed_randomization
@@ -853,8 +975,18 @@ class Battle:
                     matrix = np.copy(fixed_matrix)
                 if "terrain" in randomize:
                     self.T_.generate(rng=streams.generator("terrain"))
+                    trial_terrain = self.T_.Z_
+                    assert trial_terrain is not None
                 else:
                     self.T_._Z = np.copy(fixed_terrain)
+                    trial_terrain = fixed_terrain
+                trial_input = self._trial_input(
+                    matrix,
+                    trial_terrain,
+                    self._scenario_json(self.rules),
+                    replayable=False,
+                    events_recorded=record_events,
+                )
                 run = simulate_tactical(
                     matrix,
                     self.T_,
@@ -862,7 +994,7 @@ class Battle:
                     streams=streams,
                     scenario_id=self._scenario_id(),
                     simulator_version=__version__,
-                    record_events=False,
+                    record_events=record_events,
                     randomized_subsystems=tuple(
                         name
                         for name in randomize
@@ -874,7 +1006,7 @@ class Battle:
                         for team, label in self.allegiances_.items()
                     },
                 )
-                results.append(run.result)
+                results.append(replace(run.result, trial_input=trial_input))
                 runs[i, :] = [team.remaining_units for team in run.result.teams]
             self._results = tuple(results)
             self._result = results[-1]

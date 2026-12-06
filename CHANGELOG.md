@@ -3,7 +3,22 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+### Added
+- Dataset rows hold `scenario_json`, `initial_units`, `resolved_bounds` and `replayable`;
+  terrain arrays go to `<output>.terrain.npz`, and optionally events to
+  `<output>.events.jsonl` (`include_events=True`, `simulate_k(record_events=True)`).
+- `validate_export()` checks a written table against its terrain archive.
+- Scenario input `units` gives inline unit stats and team IDs instead of `database`.
+
 ### Changed
+- Dataset schema is now `2.0`. Resuming a `1.0` table is refused.
+- `scenario_id` is the SHA-256 of `scenario_json`. It no longer changes with the seed
+  when sampled positions expand the bounds, and it now covers team IDs and
+  `rules.simultaneous`. `run_batch` derives per-scenario seeds from `scenario_id`
+  rather than raw dataclass fields, so `run_batch` seeds and outcomes change; single
+  `BattleScenario.run(seed=...)` results do not (rules version stays `1.1`).
+- `trial_id` now includes `resolved_bounds` so repeated runs on one `Battle` with
+  different expanded bounds do not collide.
 - Rules version is now `1.1`. `hit_and_run` only retreats or sidesteps with a strict
   speed and range advantage, and the initial `close_weak` / `highest_threat`
   targeting uses the same scores as in-battle reselection. Rows made with rules
@@ -20,7 +35,14 @@ All notable changes to this project will be documented in this file.
 - The reference kernel's collision resolution is about 5x faster at 200 units
   (results are bit-identical to the unpruned loop for ordinary speeds).
 
+### Fixed
+- Terrain on maps taller than wide (`dim_y > dim_x`, reachable through bounds expansion)
+  read past its noise buffer, giving NaN heights and seed-independent results. Square
+  and wider maps are bit-identical.
+
 ### Removed
+- Dataset columns `input_*` and `scenario_features`. `BattleResult.scenario_features`
+  stays in memory.
 - `BattleRules.cover_hit_multiplier` (it never affected results; use per-cover
   `hit_multiplier`).
 

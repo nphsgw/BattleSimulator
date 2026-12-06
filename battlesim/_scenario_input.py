@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, Self
+from collections.abc import Iterable
+from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import (
     BaseModel,
@@ -157,9 +158,60 @@ class ArmySpecInput(StrictInputModel):
         return self
 
 
+class UnitIdentity(Protocol):
+    """The fields of an inline unit table entry that cross-field checks need."""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def allegiance(self) -> str: ...
+    @property
+    def team_id(self) -> int: ...
+
+
+def check_unit_table(units: Iterable[UnitIdentity], army_names: Iterable[str]) -> None:
+    """Reject inline unit tables that a database file could not have produced."""
+    names: set[str] = set()
+    team_of_allegiance: dict[str, int] = {}
+    allegiance_of_team: dict[int, str] = {}
+    for unit in units:
+        name = unit.name.lower()
+        if name in names:
+            raise ValueError(f"units contains {unit.name!r} more than once")
+        names.add(name)
+        team = team_of_allegiance.setdefault(unit.allegiance, unit.team_id)
+        allegiance = allegiance_of_team.setdefault(unit.team_id, unit.allegiance)
+        if team != unit.team_id or allegiance != unit.allegiance:
+            raise ValueError(
+                f"units[{unit.name!r}]: allegiance {unit.allegiance!r} and team_id "
+                f"{unit.team_id} conflict with another unit"
+            )
+    for army_name in army_names:
+        if army_name.lower() not in names:
+            raise ValueError(f"army {army_name!r} is not in units")
+
+
+class UnitStatsInput(StrictInputModel):
+    """One row of an inline unit table; bounds match `check_unit_file`."""
+
+    name: NonEmptyString
+    allegiance: NonEmptyString
+    team_id: Annotated[StrictInt, Field(ge=0, le=255)]
+    hp: PositiveFloat
+    armor: Annotated[FiniteFloat, Field(ge=0)]
+    damage: Annotated[FiniteFloat, Field(ge=0)]
+    accuracy: Annotated[FiniteFloat, Field(ge=0, le=100)]
+    miss: Annotated[FiniteFloat, Field(ge=0, le=100)]
+    movement_speed: Annotated[FiniteFloat, Field(ge=0)]
+    range: PositiveFloat
+    attack_interval: Annotated[FiniteFloat, Field(ge=1)] = 1.0
+    radius: PositiveFloat = 0.1
+
+
 class BattleScenarioInput(StrictInputModel):
     armies: list[ArmySpecInput]
     database: NonEmptyString | None = None
+    units: list[UnitStatsInput] | None = None
     bounds: list[FiniteFloat] = Field(
         default_factory=lambda: [0.0, 10.0, 0.0, 10.0],
         min_length=4,
@@ -180,6 +232,10 @@ class BattleScenarioInput(StrictInputModel):
             raise ValueError("scenario xmin must be less than xmax")
         if ymin >= ymax:
             raise ValueError("scenario ymin must be less than ymax")
+        if self.units is not None:
+            if self.database is not None:
+                raise ValueError("scenario must not set both database and units")
+            check_unit_table(self.units, (army.name for army in self.armies))
         for army_index, army in enumerate(self.armies):
             if army.initial_positions is None:
                 continue

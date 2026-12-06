@@ -1,9 +1,37 @@
-# Dataset Raw Export Design (未実装・別セッション向け)
+# Dataset Raw Export Design (実装済み)
 
 このメモは、代理モデル用datasetの入力表現を「集約特徴量」から「損失なく復元できる
-生データ」へ改める設計案である。実装はまだ行っていない。着手前に本書の
-「未決事項」をユーザーと確認し、`docs/` を先に更新してから実装する
-(AGENTS.md の Change Workflow)。
+生データ」へ改めた際の設計記録である。現行の契約は `docs/dataset-contract.md` を正とし、
+以降の節は判断の経緯として残す(「提案」「未決事項」の記述は当時のもの)。
+
+## 決定(2026-11-06、ユーザー確認済み)
+
+1. `input_*` と `scenario_features` をdataset行から削除し、dataset schemaを `2.0` にする。
+   `BattleResult.scenario_features` は公開APIとして残し、result schemaは `1.0` のままとする。
+2. 地形配列は `<output>.terrain.npz` に `trial_id` をキーとして保存する。
+3. イベントログは任意とし、既定では出力しない(`include_events=True`)。
+4. team IDの割り当て(unit DBの行順)は変えず、`scenario_json` に `team_id` を記録して
+   `scenario_id` に含める。rules versionは `1.1` のまま、baselineは動かない。
+
+## 実装時に判明し、決めたこと(ユーザー確認済み)
+
+- **`scenario_id` がseedで変わっていた**: 配置がboundsを広げると、広げた後のboundsが
+  IDに入っていた(既定配置の8 seedで6種類)。設定時のboundsを使う形へ改め、trialで
+  実際に使った値は `resolved_bounds` に記録する。
+- **`trial_id` に `resolved_bounds` を含める**: 同じ `Battle` で再実行した際に
+  拡張後の範囲により結果が変わる場合でも `trial_id` が衝突しないよう、`trial_id` の
+  入力に `resolved_bounds` を含める。
+- **`scenario_id` の定義**: `scenario_json` のSHA-256にした。そのためrules versionは
+  `scenario_id` に含まれない(`trial_id` には含まれる)。`rules.version` は入力として
+  受け付けない方針(`docs/current-spec.md`)を維持する。
+- **復元可能な範囲**: `scenario_json` と `seed` での再現を保証するのは `replayable` が
+  真の行だけで、`simulate_k` の行は対象外とする。根拠は `docs/dataset-contract.md`。
+- **DB非依存の復元**: 能力値を行に持つため、scenario入力へ `units` を追加した。
+- **非正方形の地形が非決定的だった**: `smooth_noise` が `dim_y > dim_x` の配列の外を読み、
+  同じseedでも値が変わり、NaNにもなっていた。読み取りを配列内へ循環させて修正した。
+  配列内に収まっていた読み取りの値は変わらない(正方形と `dim_x > dim_y`)ため、
+  rules versionは `1.1` のままとする。行と列の取り違え自体は、地形の値が変わるので残している。
+- **地形の型**: 本書の見積りのfloat32ではなく、実際はfloat64で、shapeはtrialごとに変わりうる。
 
 ## 背景
 
