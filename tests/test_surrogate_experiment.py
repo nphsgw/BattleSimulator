@@ -12,7 +12,13 @@ from pydantic import ValidationError
 
 import battlesim as bsm
 from battlesim.contracts import BattleResult, TeamResult, TerminationReason
+from experiments.surrogate_v1.analytical_value_map import (
+    VALUE_MAP_CHANNEL_NAMES,
+    compute_analytical_value_map,
+    encode_raw_terrain,
+)
 from experiments.surrogate_v1.config import FrozenExperimentConfig
+from experiments.surrogate_v1.features import extract_aggregate_features
 from experiments.surrogate_v1.metrics import (
     additive_epsilon_indicator,
     aggregate_candidate_objectives,
@@ -274,3 +280,24 @@ def test_frozen_config_json_roundtrip(tmp_path: Path) -> None:
     copy_path = tmp_path / "copy.json"
     loaded.save(copy_path)
     assert FrozenExperimentConfig.load(copy_path) == loaded
+
+
+def test_analytical_value_map_anisotropy_and_feature_shapes() -> None:
+    """§3 & §8.1: analytical value map has K=8 channels in [0,1] with anisotropic mobility."""
+    terrain = generate_terrain_instance("asymmetric_highground", 0)
+    raw = encode_raw_terrain(terrain)
+    vmap = compute_analytical_value_map(terrain)
+    assert raw.shape == (3, 40, 40)
+    assert vmap.shape == (len(VALUE_MAP_CHANNEL_NAMES), 40, 40)
+    assert vmap.shape[0] == 8
+    assert np.isfinite(vmap).all()
+    assert float(vmap.min()) >= 0.0 and float(vmap.max()) <= 1.0
+    # Mobility ease is directional (uphill != downhill on non-flat terrain).
+    assert not np.allclose(vmap[0], vmap[1])
+    # Objective channel is non-zero on asymmetric_highground which has an ObjectiveZone.
+    assert float(vmap[7].max()) == pytest.approx(1.0)
+
+    grid = default_placement_grid()
+    agg = extract_aggregate_features(terrain, DiscretePlacement((0, 1), (0, 1)), grid)
+    assert agg.shape == (24,)
+    assert np.isfinite(agg).all()

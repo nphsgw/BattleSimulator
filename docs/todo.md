@@ -160,7 +160,7 @@ unit index 順の逐次解決を、代理モデルが登録順バイアスとし
 - [x] Phase 0: 実験基盤の実装(離散配置グリッド、6地形族+H5 24局所介入、CRN/hold-out seed分離、並列決定論batch)
 - [x] Phase 1: 予備実験による2目的対・参照点・非劣性マージン・必要run数の確定と凍結
 - [x] Phase 2: 学習・検証用データセット(schema 2.0)の生成と参照 Pareto front の近似
-- [ ] Phase 3: 比較対象モデル(#4〜#9)と解析的価値マップの実装、およびオフライン評価(H2)
+- [x] Phase 3: 比較対象モデル(#4〜#9)と解析的価値マップの実装、およびオフライン評価(H2)
 - [ ] Phase 4: SAEA本実験(H1, H1b, H1c, H3, H4)と hold-out 再評価・統計検定・感度分析
 - [ ] Phase 5: 空間介入整合性検査(H5 permutation test)と最終レポート作成
 - [ ] 実験完了後、`dataset-raw-export` / `update-validate-results-detection` ブランチを `master` へマージして整理する
