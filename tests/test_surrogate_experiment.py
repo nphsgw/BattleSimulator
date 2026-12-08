@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 import battlesim as bsm
 from battlesim.contracts import BattleResult, TeamResult, TerminationReason
+from experiments.surrogate_v1.config import FrozenExperimentConfig
 from experiments.surrogate_v1.metrics import (
     additive_epsilon_indicator,
     aggregate_candidate_objectives,
@@ -22,6 +23,12 @@ from experiments.surrogate_v1.metrics import (
     spearman_rho,
     vargha_delaney_a12,
     wilcoxon_signed_rank_two_sided,
+)
+from experiments.surrogate_v1.nsga2 import (
+    crowding_distance,
+    fast_non_dominated_sort,
+    generate_offspring,
+    nsga2_select,
 )
 from experiments.surrogate_v1.placement_grid import (
     DiscretePlacement,
@@ -222,3 +229,48 @@ def test_metrics_hand_computed_values() -> None:
     )
     assert w.p_value < 0.001
     assert holm_adjust([0.01, 0.04, 0.03]) == pytest.approx((0.03, 0.06, 0.06))
+
+
+def test_nsga2_sorting_crowding_and_feasible_offspring() -> None:
+    """NSGA-II ranks, crowding distances, and offspring feasibility are deterministic."""
+    pts = np.array(
+        [
+            [3.0, 1.0],
+            [2.0, 2.0],
+            [1.0, 3.0],
+            [1.0, 1.0],
+            [0.5, 0.5],
+        ]
+    )
+    fronts = fast_non_dominated_sort(pts)
+    assert [set(f) for f in fronts] == [{0, 1, 2}, {3}, {4}]
+    dist = crowding_distance(pts, fronts[0])
+    assert np.isinf(dist[0]) and np.isinf(dist[2])
+    assert dist[1] == pytest.approx(2.0)
+    selected = nsga2_select(pts, 4)
+    assert set(selected[:3]) == {0, 1, 2}
+    assert selected[3] == 3
+
+    grid = default_placement_grid()
+    parents = sample_feasible_placements(grid, 6, np.random.default_rng(11))
+    parent_objs = np.arange(12, dtype=float).reshape(6, 2)
+    off_a = generate_offspring(parents, parent_objs, 5, grid, np.random.default_rng(99))
+    off_b = generate_offspring(parents, parent_objs, 5, grid, np.random.default_rng(99))
+    assert off_a == off_b
+    assert len(off_a) == 5
+    for child in off_a:
+        child.validate(grid)
+
+
+def test_frozen_config_json_roundtrip(tmp_path: Path) -> None:
+    """FrozenExperimentConfig loads strictly from JSON files."""
+    frozen_path = (
+        Path(__file__).resolve().parents[1]
+        / "experiments"
+        / "surrogate_v1"
+        / "frozen_config.json"
+    )
+    loaded = FrozenExperimentConfig.load(frozen_path)
+    copy_path = tmp_path / "copy.json"
+    loaded.save(copy_path)
+    assert FrozenExperimentConfig.load(copy_path) == loaded

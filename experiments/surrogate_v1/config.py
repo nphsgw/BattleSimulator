@@ -254,4 +254,4 @@ class FrozenExperimentConfig(StrictExperimentModel):
 
     @classmethod
     def load(cls, path: Path) -> Self:
-        return cls.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        return cls.model_validate_json(path.read_text(encoding="utf-8"))
