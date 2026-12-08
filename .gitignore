@@ -49,3 +49,4 @@ CLAUDE.local.md
 __pycache__/
 
 Experimental.ipynb
+artifacts/

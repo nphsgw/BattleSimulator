@@ -1,0 +1,82 @@
+{
+  "bounds": {
+    "terrain_resolution": 0.25,
+    "xmax": 10.0,
+    "xmin": 0.0,
+    "ymax": 10.0,
+    "ymin": 0.0
+  },
+  "dataset_schema_version": "2.0",
+  "h1c_training_sizes": [
+    100,
+    400,
+    1600
+  ],
+  "h3_noninferiority_delta": 0.01581441520111475,
+  "hypervolume_reference_point": [
+    -112.20000097869975,
+    -87.28333333333333
+  ],
+  "max_ticks": 80,
+  "objective_spearman_rho": -0.49745707371187825,
+  "objectives": [
+    "damage_avoided",
+    "speed_neg_ticks"
+  ],
+  "pilot_summary": {
+    "mean_undecided_rate": 0.316875,
+    "mean_win_rate": 0.3570833333333333,
+    "pilot_candidates": 400.0,
+    "pilot_igd_std": 0.0316288304022295,
+    "pilot_trials": 4800.0,
+    "power_achieved": 0.8085,
+    "power_family_size": 17.0,
+    "power_required_runs": 31.0,
+    "selected_pair_nd_count": 10.0
+  },
+  "primary": {
+    "alpha": 0.05,
+    "bottleneck_channels_k": 8,
+    "budget_allocation": {
+      "batch_size": 10,
+      "candidates_per_run": 150,
+      "combat_seeds_per_candidate": 4,
+      "initial_doe_candidates": 30,
+      "name": "candidate_heavy"
+    },
+    "ensemble_size": 5,
+    "infill_rule": "uncertainty_aware",
+    "runs_per_condition": 36,
+    "sensitivity_budget_allocation": {
+      "batch_size": 5,
+      "candidates_per_run": 50,
+      "combat_seeds_per_candidate": 12,
+      "initial_doe_candidates": 20,
+      "name": "seed_heavy"
+    },
+    "target_effect_a12": 0.71,
+    "target_power": 0.8
+  },
+  "regret_augmented_rho": 0.05,
+  "regret_normalization_max": [
+    0.0,
+    -7.166666666666667
+  ],
+  "regret_normalization_min": [
+    -102.00000088972705,
+    -80.0
+  ],
+  "regret_weight_count": 21,
+  "rules_version": "1.1",
+  "stalemate_ticks": 25,
+  "terrain_families_confirmatory": [
+    "hills_cover",
+    "ridge_flank",
+    "asymmetric_highground",
+    "valley_scattered_cover"
+  ],
+  "terrain_families_ood": [
+    "chokepoint_ood",
+    "terraced_fortress_ood"
+  ]
+}

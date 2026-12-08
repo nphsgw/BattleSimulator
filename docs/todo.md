@@ -152,3 +152,14 @@ unit index 順の逐次解決を、代理モデルが登録順バイアスとし
   実際に使われた配置座標・地形高さ配列を損失なく出力する
 - [x] 出力の並びを登録順・配列順に依存させない契約を、team ID割り当て規則を含めて定める
 - [x] 復元・非対称性・順序中立・resolved入力一致のテストを追加する
+
+### Surrogate Model Experiments (Phase 0 - Phase 5)
+
+研究仮説と制約は `docs/research-background-and-hypotheses.md` (v3) を正とする。
+
+- [x] Phase 0: 実験基盤の実装(離散配置グリッド、6地形族+H5 24局所介入、CRN/hold-out seed分離、並列決定論batch)
+- [x] Phase 1: 予備実験による2目的対・参照点・非劣性マージン・必要run数の確定と凍結
+- [ ] Phase 2: 学習・検証用データセット(schema 2.0)の生成と参照 Pareto front の近似
+- [ ] Phase 3: 比較対象モデル(#4〜#9)と解析的価値マップの実装、およびオフライン評価(H2)
+- [ ] Phase 4: SAEA本実験(H1, H1b, H1c, H3, H4)と hold-out 再評価・統計検定・感度分析
+- [ ] Phase 5: 空間介入整合性検査(H5 permutation test)と最終レポート作成
