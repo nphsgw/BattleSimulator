@@ -37,24 +37,36 @@ from experiments.surrogate_v1.seeds import default_seed_plan
 from experiments.surrogate_v1.terrains import TerrainFamily, TerrainInstance
 
 _ROOT = Path(__file__).resolve().parents[3]
-_H1C_METHODS: tuple[ModelKind, ...] = ("direct_spatial_cnn", "learned_value_map")
+_H1C_METHODS: tuple[ModelKind, ...] = (
+    "direct_spatial_cnn",
+    "analytical_value_map",
+    "learned_value_map",
+)
 
 
 def _summarize_h1c(
     records: list[dict[str, Any]],
     cfg: FrozenExperimentConfig,
+    random_search_records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Compute per-N paired Wilcoxon (#7 vs #5) and H1c shrinkage test (N_min vs N_max)."""
+    """Compute per-N paired Wilcoxon (#7 vs #5, #7 vs #6, vs #1 random) and H1c shrinkage."""
     grouped: dict[tuple[str, int, str], dict[int, dict[str, Any]]] = defaultdict(dict)
     for rec in records:
         grouped[(rec["terrain_family"], int(rec["n_per_terrain"]), rec["method"])][
             int(rec["run_index"])
         ] = rec
 
+    random_grouped: dict[str, dict[int, dict[str, Any]]] = defaultdict(dict)
+    for rec in random_search_records or []:
+        if rec.get("method") == "random_search":
+            random_grouped[rec["terrain_family"]][int(rec["run_index"])] = rec
+
     terrains = sorted({rec["terrain_family"] for rec in records})
     n_sizes = sorted({int(rec["n_per_terrain"]) for rec in records})
 
     per_size_tests: list[dict[str, Any]] = []
+    h1b_warmstart_tests: list[dict[str, Any]] = []
+    vs_random_tests: list[dict[str, Any]] = []
     shrinkage_tests: list[dict[str, Any]] = []
 
     for terrain in terrains:
@@ -62,32 +74,81 @@ def _summarize_h1c(
         for n_val in n_sizes:
             g7 = grouped.get((terrain, n_val, "learned_value_map"), {})
             g5 = grouped.get((terrain, n_val, "direct_spatial_cnn"), {})
+            g6 = grouped.get((terrain, n_val, "analytical_value_map"), {})
             common = sorted(set(g7) & set(g5))
-            if not common:
-                continue
-            x7 = [float(g7[r]["holdout_hypervolume"]) for r in common]
-            x5 = [float(g5[r]["holdout_hypervolume"]) for r in common]
-            res = wilcoxon_signed_rank_two_sided(x7, x5)
-            diffs_by_n[n_val] = {
-                r: float(g7[r]["holdout_hypervolume"])
-                - float(g5[r]["holdout_hypervolume"])
-                for r in common
-            }
-            per_size_tests.append(
-                {
-                    "terrain": terrain,
-                    "n_per_terrain": n_val,
-                    "comparison": "learned_value_map > direct_spatial_cnn (HV)",
-                    "n_pairs": res.n_pairs,
-                    "p_raw": res.p_value,
-                    "a12": res.a12,
-                    "median_diff": res.median_diff,
-                    "mean_diff": float(np.mean(np.array(x7) - np.array(x5))),
-                    "hv_mean_5": float(np.mean(x5)),
-                    "hv_mean_7": float(np.mean(x7)),
-                    "expected_direction_met": res.median_diff > 0,
+            if common:
+                x7 = [float(g7[r]["holdout_hypervolume"]) for r in common]
+                x5 = [float(g5[r]["holdout_hypervolume"]) for r in common]
+                res = wilcoxon_signed_rank_two_sided(x7, x5)
+                diffs_by_n[n_val] = {
+                    r: float(g7[r]["holdout_hypervolume"])
+                    - float(g5[r]["holdout_hypervolume"])
+                    for r in common
                 }
-            )
+                per_size_tests.append(
+                    {
+                        "terrain": terrain,
+                        "n_per_terrain": n_val,
+                        "comparison": "learned_value_map > direct_spatial_cnn (HV)",
+                        "n_pairs": res.n_pairs,
+                        "p_raw": res.p_value,
+                        "a12": res.a12,
+                        "median_diff": res.median_diff,
+                        "mean_diff": float(np.mean(np.array(x7) - np.array(x5))),
+                        "hv_mean_5": float(np.mean(x5)),
+                        "hv_mean_7": float(np.mean(x7)),
+                        "expected_direction_met": res.median_diff > 0,
+                    }
+                )
+
+            common_67 = sorted(set(g7) & set(g6))
+            if common_67:
+                x7 = [float(g7[r]["holdout_hypervolume"]) for r in common_67]
+                x6 = [float(g6[r]["holdout_hypervolume"]) for r in common_67]
+                res67 = wilcoxon_signed_rank_two_sided(x7, x6)
+                h1b_warmstart_tests.append(
+                    {
+                        "hypothesis": "H1b_warmstart_claim_gate",
+                        "terrain": terrain,
+                        "n_per_terrain": n_val,
+                        "comparison": "learned_value_map > analytical_value_map (HV)",
+                        "n_pairs": res67.n_pairs,
+                        "p_raw": res67.p_value,
+                        "a12": res67.a12,
+                        "median_diff": res67.median_diff,
+                        "mean_diff": float(np.mean(np.array(x7) - np.array(x6))),
+                        "hv_mean_6": float(np.mean(x6)),
+                        "hv_mean_7": float(np.mean(x7)),
+                        "expected_direction_met": res67.median_diff > 0,
+                    }
+                )
+
+            g_rand = random_grouped.get(terrain, {})
+            if g_rand:
+                for m_name in _H1C_METHODS:
+                    gm = grouped.get((terrain, n_val, m_name), {})
+                    common_r = sorted(set(gm) & set(g_rand))
+                    if not common_r:
+                        continue
+                    xm = [float(gm[r]["holdout_hypervolume"]) for r in common_r]
+                    xr = [float(g_rand[r]["holdout_hypervolume"]) for r in common_r]
+                    res_r = wilcoxon_signed_rank_two_sided(xm, xr)
+                    vs_random_tests.append(
+                        {
+                            "terrain": terrain,
+                            "n_per_terrain": n_val,
+                            "method": m_name,
+                            "comparison": f"{m_name} > random_search (HV)",
+                            "n_pairs": res_r.n_pairs,
+                            "p_raw": res_r.p_value,
+                            "a12": res_r.a12,
+                            "median_diff": res_r.median_diff,
+                            "mean_diff": float(np.mean(np.array(xm) - np.array(xr))),
+                            "hv_mean_method": float(np.mean(xm)),
+                            "hv_mean_random": float(np.mean(xr)),
+                            "expected_direction_met": res_r.median_diff > 0,
+                        }
+                    )
 
         if len(n_sizes) >= 2:
             n_lo, n_hi = n_sizes[0], n_sizes[-1]
@@ -116,27 +177,22 @@ def _summarize_h1c(
                     }
                 )
 
-    if per_size_tests:
-        for test, p_adj in zip(
-            per_size_tests,
-            holm_adjust([t["p_raw"] for t in per_size_tests]),
-            strict=True,
-        ):
-            test["p_holm"] = p_adj
-            test["adopted"] = bool(
-                p_adj < cfg.primary.alpha and test["expected_direction_met"]
-            )
-
-    if shrinkage_tests:
-        for test, p_adj in zip(
-            shrinkage_tests,
-            holm_adjust([t["p_raw"] for t in shrinkage_tests]),
-            strict=True,
-        ):
-            test["p_holm"] = p_adj
-            test["adopted"] = bool(
-                p_adj < cfg.primary.alpha and test["expected_direction_met"]
-            )
+    for family_tests in (
+        per_size_tests,
+        h1b_warmstart_tests,
+        vs_random_tests,
+        shrinkage_tests,
+    ):
+        if family_tests:
+            for test, p_adj in zip(
+                family_tests,
+                holm_adjust([t["p_raw"] for t in family_tests]),
+                strict=True,
+            ):
+                test["p_holm"] = p_adj
+                test["adopted"] = bool(
+                    p_adj < cfg.primary.alpha and test["expected_direction_met"]
+                )
 
     descriptive: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
     for (terrain, n_val, method), run_map in sorted(grouped.items()):
@@ -153,6 +209,8 @@ def _summarize_h1c(
     return {
         "alpha": cfg.primary.alpha,
         "per_size_tests": per_size_tests,
+        "h1b_warmstart_tests": h1b_warmstart_tests,
+        "vs_random_tests": vs_random_tests,
         "shrinkage_tests": shrinkage_tests,
         "descriptive": dict(descriptive),
     }
@@ -181,6 +239,12 @@ def main() -> None:
         "--output-dir",
         type=Path,
         default=_ROOT / "artifacts" / "surrogate_v1" / "phase4_h1c_v1",
+    )
+    parser.add_argument(
+        "--primary-runs-jsonl",
+        type=Path,
+        default=_ROOT / "artifacts" / "surrogate_v1" / "phase4_saea_v1" / "runs.jsonl",
+        help="Optional Primary runs.jsonl to extract paired random_search baseline.",
     )
     parser.add_argument("--runs", type=int, default=36)
     parser.add_argument(
@@ -241,13 +305,24 @@ def main() -> None:
 
     pretrained_map: dict[tuple[int, ModelKind], DeepEnsembleSurrogate] = {}
     for n_per_terrain in cfg.h1c_training_sizes:
+        needed_kinds = [
+            kind
+            for kind in _H1C_METHODS
+            if any(
+                (family, n_per_terrain, kind, run_idx) not in completed_keys
+                for family in terrains
+                for run_idx in range(args.runs)
+            )
+        ]
+        if not needed_kinds:
+            continue
         sub_train = train_full_df[
             train_full_df["candidate_index"] < n_per_terrain
         ].reset_index(drop=True)
         tr_raw, tr_pl, tr_ana, tr_agg, tr_y = _load_partition_tensors(
             sub_train, grid, cfg.objectives, terrain_cache
         )
-        for kind in _H1C_METHODS:
+        for kind in needed_kinds:
             t_p = time.perf_counter()
             ens = train_deep_ensemble(
                 kind,
@@ -325,7 +400,15 @@ def main() -> None:
                         f"div={res.holdout_diversity:.3f} ({res.total_seconds:.1f}s)"
                     )
 
-    stats = _summarize_h1c(completed_records, cfg)
+    random_records: list[dict[str, Any]] = []
+    if args.primary_runs_jsonl.exists():
+        for line in args.primary_runs_jsonl.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rec = json.loads(line)
+                if rec.get("method") == "random_search":
+                    random_records.append(rec)
+
+    stats = _summarize_h1c(completed_records, cfg, random_search_records=random_records)
     stats_path = args.output_dir / "h1c_summary.json"
     stats_path.write_text(
         json.dumps(
