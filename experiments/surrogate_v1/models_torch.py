@@ -446,3 +446,95 @@ def train_deep_ensemble(
         agg_std=agg_std,
         device=dev,
     )
+
+
+def finetune_deep_ensemble(
+    pretrained: DeepEnsembleSurrogate,
+    *,
+    raw_terrain: NDArray[np.float32],
+    placement_grid: NDArray[np.float32],
+    analytical_vmap: NDArray[np.float32],
+    agg_features: NDArray[np.float32],
+    targets: NDArray[np.float32],
+    epochs: int = 15,
+    batch_size: int = 32,
+    lr: float = 3e-4,
+    weight_decay: float = 1e-4,
+    tv_weight: float = 1e-3,
+    seed: int = 0,
+) -> DeepEnsembleSurrogate:
+    """Fine-tune a cloned copy of a pretrained Deep Ensemble on an online archive (H1c).
+
+    Preserves the pretrained target/feature standardization so output heads stay
+    calibrated across iterations, and never mutates the pretrained ensemble in place.
+    """
+    dev = pretrained.device
+    y_mean = pretrained.y_mean.reshape(1, -1).astype(np.float32)
+    y_std = pretrained.y_std.reshape(1, -1).astype(np.float32)
+    y_norm = (targets - y_mean) / y_std
+    agg_norm = (agg_features - pretrained.agg_mean) / pretrained.agg_std
+
+    t_raw = torch.from_numpy(raw_terrain).to(dev)
+    t_pl = torch.from_numpy(placement_grid).to(dev)
+    t_ana = torch.from_numpy(analytical_vmap).to(dev)
+    t_agg = torch.from_numpy(agg_norm).to(dev)
+    t_y = torch.from_numpy(y_norm).to(dev)
+
+    n = targets.shape[0]
+    out_dim = targets.shape[1]
+    k_channels = (
+        int(pretrained.models[0].predictor.k_channels)
+        if hasattr(pretrained.models[0], "predictor")
+        and hasattr(pretrained.models[0].predictor, "k_channels")
+        else 8
+    )
+    models: list[nn.Module] = []
+
+    for m, base_model in enumerate(pretrained.models):
+        member_seed = seed * 1009 + m * 37 + 17
+        torch.manual_seed(member_seed)
+        if dev.type == "cuda":
+            torch.cuda.manual_seed_all(member_seed)
+        rng = np.random.default_rng(member_seed)
+
+        model = build_model(
+            pretrained.kind,
+            agg_in_dim=agg_features.shape[1],
+            k_channels=k_channels,
+            out_dim=out_dim,
+            shuffle_seed=member_seed + 500,
+        ).to(dev)
+        state = {k: v.detach().clone() for k, v in base_model.state_dict().items()}
+        model.load_state_dict(state)
+        optimizer = torch.optim.AdamW(
+            model.parameters(), lr=lr, weight_decay=weight_decay
+        )
+        model.train()
+        for _ in range(epochs):
+            perm = rng.permutation(n)
+            for start in range(0, n, batch_size):
+                idx = perm[start : start + batch_size]
+                idx_t = torch.from_numpy(idx).to(dev)
+                optimizer.zero_grad(set_to_none=True)
+                pred = model(t_raw[idx_t], t_pl[idx_t], t_ana[idx_t], t_agg[idx_t])
+                loss = F.mse_loss(pred, t_y[idx_t])
+                if (
+                    isinstance(model, ValueMapSurrogate)
+                    and model.constrained
+                    and tv_weight > 0.0
+                ):
+                    loss = loss + tv_weight * model.smoothness_penalty()
+                loss.backward()
+                optimizer.step()
+        model.eval()
+        models.append(model)
+
+    return DeepEnsembleSurrogate(
+        kind=pretrained.kind,
+        models=models,
+        y_mean=pretrained.y_mean.copy(),
+        y_std=pretrained.y_std.copy(),
+        agg_mean=pretrained.agg_mean.copy(),
+        agg_std=pretrained.agg_std.copy(),
+        device=dev,
+    )

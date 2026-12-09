@@ -35,7 +35,9 @@ from experiments.surrogate_v1.metrics import (
 )
 from experiments.surrogate_v1.models_torch import (
     ALL_ML_MODELS,
+    DeepEnsembleSurrogate,
     ModelKind,
+    finetune_deep_ensemble,
     train_deep_ensemble,
 )
 from experiments.surrogate_v1.nsga2 import generate_offspring, nsga2_select
@@ -275,6 +277,8 @@ def run_single_saea(
     max_workers: int = 8,
     nn_epochs: int = 25,
     device: torch.device | None = None,
+    pretrained_ensemble: DeepEnsembleSurrogate | None = None,
+    finetune_lr: float = 3e-4,
 ) -> SAEARunResult:
     """Execute one independent SAEA optimization run + 64-seed hold-out re-evaluation."""
     t_start = time.perf_counter()
@@ -383,23 +387,39 @@ def run_single_saea(
                     cached_raw=cached_raw,
                     cached_analytical=cached_ana,
                 )
-                ensemble = train_deep_ensemble(
-                    cast(ModelKind, method),
-                    raw_terrain=tr_raw,
-                    placement_grid=tr_pl,
-                    analytical_vmap=tr_ana,
-                    agg_features=tr_agg,
-                    targets=archive_objs.astype(np.float32),
-                    ensemble_size=cfg.primary.ensemble_size,
-                    k_channels=cfg.primary.bottleneck_channels_k,
-                    epochs=nn_epochs,
-                    batch_size=32,
-                    lr=1e-3,
-                    weight_decay=1e-4,
-                    tv_weight=1e-3,
-                    seed=run_seed * 100 + iteration,
-                    device=dev,
-                )
+                if pretrained_ensemble is not None:
+                    ensemble = finetune_deep_ensemble(
+                        pretrained_ensemble,
+                        raw_terrain=tr_raw,
+                        placement_grid=tr_pl,
+                        analytical_vmap=tr_ana,
+                        agg_features=tr_agg,
+                        targets=archive_objs.astype(np.float32),
+                        epochs=nn_epochs,
+                        batch_size=32,
+                        lr=finetune_lr,
+                        weight_decay=1e-4,
+                        tv_weight=1e-3,
+                        seed=run_seed * 100 + iteration,
+                    )
+                else:
+                    ensemble = train_deep_ensemble(
+                        cast(ModelKind, method),
+                        raw_terrain=tr_raw,
+                        placement_grid=tr_pl,
+                        analytical_vmap=tr_ana,
+                        agg_features=tr_agg,
+                        targets=archive_objs.astype(np.float32),
+                        ensemble_size=cfg.primary.ensemble_size,
+                        k_channels=cfg.primary.bottleneck_channels_k,
+                        epochs=nn_epochs,
+                        batch_size=32,
+                        lr=1e-3,
+                        weight_decay=1e-4,
+                        tv_weight=1e-3,
+                        seed=run_seed * 100 + iteration,
+                        device=dev,
+                    )
                 pl_raw, pl_pl, pl_ana, pl_agg = build_batch_tensors(
                     terrain,
                     candidate_pool,
