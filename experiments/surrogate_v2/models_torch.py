@@ -326,8 +326,10 @@ def train_deep_ensemble_v2(
     y_std = np.maximum(np.std(targets, axis=0), 1e-6).astype(np.float32)
     y_norm = ((targets - y_mean) / y_std).astype(np.float32)
 
-    agg_mean = np.mean(agg_features, axis=0).astype(np.float32)
-    agg_std = np.maximum(np.std(agg_features, axis=0), 1e-6).astype(np.float32)
+    agg_f64 = agg_features.astype(np.float64)
+    agg_mean = np.mean(agg_f64, axis=0).astype(np.float32)
+    raw_agg_std = np.std(agg_f64, axis=0)
+    agg_std = np.where(raw_agg_std < 1e-6, 1.0, raw_agg_std).astype(np.float32)
     agg_norm = ((agg_features - agg_mean) / agg_std).astype(np.float32)
 
     n = targets.shape[0]
