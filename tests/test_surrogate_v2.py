@@ -187,3 +187,21 @@ def test_v2_features_shapes_and_finiteness() -> None:
     assert np.isfinite(raw).all() and np.isfinite(pl).all()
     assert np.isfinite(ana).all() and np.isfinite(agg).all()
     assert np.allclose(pl.sum(axis=(2, 3)), 1.0)
+
+
+def test_v21_new_train_terrain_families_are_deterministic_and_finite() -> None:
+    """v2.1 4 new training-only terrain families are deterministic, finite, and distinct."""
+    from experiments.surrogate_v2.terrains_v21 import (
+        V21_TRAIN_FAMILIES,
+        generate_terrain_v21,
+    )
+
+    hashes = set()
+    for fam in V21_TRAIN_FAMILIES:
+        t1 = generate_terrain_v21(fam, 0)
+        t2 = generate_terrain_v21(fam, 0)
+        assert t1.height_map.shape == (40, 40)
+        assert np.isfinite(t1.height_map).all()
+        assert t1.height_sha256 == t2.height_sha256
+        hashes.add(t1.height_sha256)
+    assert len(hashes) == len(V21_TRAIN_FAMILIES)

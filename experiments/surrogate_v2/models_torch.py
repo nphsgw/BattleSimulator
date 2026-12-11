@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 
 import numpy as np
@@ -382,6 +383,67 @@ def train_deep_ensemble_v2(
     )
 
 
+def finetune_deep_ensemble_v2(
+    pretrained: DeepEnsembleSurrogateV2,
+    raw_terrain: NDArray[np.float32],
+    placement_grid: NDArray[np.float32],
+    analytical_vmap: NDArray[np.float32],
+    agg_features: NDArray[np.float32],
+    targets: NDArray[np.float32],
+    *,
+    epochs: int = 15,
+    batch_size: int = 32,
+    lr: float = 3e-4,
+    weight_decay: float = 1e-4,
+    tv_weight: float = 1e-3,
+    seed: int = 0,
+) -> DeepEnsembleSurrogateV2:
+    """Finetune a deep-copied pretrained v2 ensemble on online observations."""
+    dev = pretrained.device
+    y_norm = ((targets - pretrained.y_mean) / pretrained.y_std).astype(np.float32)
+    agg_norm = ((agg_features - pretrained.agg_mean) / pretrained.agg_std).astype(
+        np.float32
+    )
+    n = targets.shape[0]
+    t_raw = torch.from_numpy(raw_terrain).to(dev)
+    t_pl = torch.from_numpy(placement_grid).to(dev)
+    t_ana = torch.from_numpy(analytical_vmap).to(dev)
+    t_agg = torch.from_numpy(agg_norm).to(dev)
+    t_y = torch.from_numpy(y_norm).to(dev)
+
+    models: list[nn.Module] = []
+    for member_idx, base_model in enumerate(pretrained.models):
+        model = copy.deepcopy(base_model).to(dev)
+        optimizer = torch.optim.AdamW(
+            model.parameters(), lr=lr, weight_decay=weight_decay
+        )
+        rng = np.random.default_rng(seed * 1009 + member_idx * 37 + 19)
+        model.train()
+        for _ in range(epochs):
+            perm = torch.from_numpy(rng.permutation(n)).to(dev)
+            for start in range(0, n, batch_size):
+                idx = perm[start : min(start + batch_size, n)]
+                optimizer.zero_grad(set_to_none=True)
+                pred = model(t_raw[idx], t_pl[idx], t_ana[idx], t_agg[idx])
+                loss = F.mse_loss(pred, t_y[idx])
+                if isinstance(model, ValueMapSurrogateV2) and model.constrained:
+                    loss = loss + tv_weight * model.smoothness_penalty()
+                loss.backward()
+                optimizer.step()
+        model.eval()
+        models.append(model)
+
+    return DeepEnsembleSurrogateV2(
+        kind=pretrained.kind,
+        models=models,
+        y_mean=pretrained.y_mean.copy(),
+        y_std=pretrained.y_std.copy(),
+        agg_mean=pretrained.agg_mean.copy(),
+        agg_std=pretrained.agg_std.copy(),
+        device=dev,
+    )
+
+
 __all__ = [
     "ALL_ML_MODELS",
     "AnalyticalValueMapSurrogateV2",
@@ -393,6 +455,7 @@ __all__ = [
     "ValueMapSurrogateV2",
     "build_model_v2",
     "count_trainable_parameters",
+    "finetune_deep_ensemble_v2",
     "train_deep_ensemble_v2",
     "verify_parameter_budget_parity_v2",
 ]
