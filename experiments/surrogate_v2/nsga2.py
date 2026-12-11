@@ -42,6 +42,7 @@ def generate_offspring_v2(
     *,
     crossover_prob: float = 0.8,
     mutation_prob: float = 0.35,
+    seen_keys: set[tuple[int, int, int]] | None = None,
 ) -> list[Team0Placement]:
     """Generate feasible 3-unit Team 0 offspring via tournament, crossover, and mutation."""
     n = len(parents)
@@ -58,7 +59,11 @@ def generate_offspring_v2(
             crowding[idx] = val
 
     children: list[Team0Placement] = []
-    for _ in range(offspring_count):
+    local_seen = set() if seen_keys is None else set(seen_keys)
+    max_attempts = offspring_count * 25
+    attempts = 0
+    while len(children) < offspring_count and attempts < max_attempts:
+        attempts += 1
         p1 = parents[_tournament_pick(ranks, crowding, rng)]
         p2 = parents[_tournament_pick(ranks, crowding, rng)]
         raw = list(p1.indices)
@@ -69,7 +74,6 @@ def generate_offspring_v2(
         for k in range(3):
             if rng.random() < mutation_prob:
                 if rng.random() < 0.5:
-                    # Local step on 6x6 grid (row/col +-1)
                     r, c = divmod(raw[k], 6)
                     dr = int(rng.choice([-1, 0, 1]))
                     dc = int(rng.choice([-1, 0, 1]))
@@ -78,7 +82,11 @@ def generate_offspring_v2(
                     raw[k] = nr * 6 + nc
                 else:
                     raw[k] = int(rng.integers(0, grid.team0_count))
-        children.append(repair_team0_placement((raw[0], raw[1], raw[2]), grid))
+        child = repair_team0_placement((raw[0], raw[1], raw[2]), grid)
+        if seen_keys is not None and child.key() in local_seen:
+            continue
+        local_seen.add(child.key())
+        children.append(child)
     return children
 
 
