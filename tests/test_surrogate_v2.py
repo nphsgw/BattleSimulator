@@ -170,3 +170,20 @@ def test_v2_frozen_config_roundtrip(tmp_path) -> None:
     copy_path = tmp_path / "copy.json"
     loaded.save(copy_path)
     assert FrozenExperimentConfigV2.load(copy_path) == loaded
+
+
+def test_v2_features_shapes_and_finiteness() -> None:
+    """v2 dual-formation spatial tensor (9, 40, 40) and 36-D aggregate vector are finite."""
+    from experiments.surrogate_v2.features import build_batch_tensors_v2
+
+    grid = default_placement_grid_v2()
+    terrain = generate_terrain_instance("valley_scattered_cover", 0)
+    placements = sample_feasible_team0_placements(grid, 4, np.random.default_rng(5))
+    raw, pl, ana, agg = build_batch_tensors_v2(terrain, placements, grid)
+    assert raw.shape == (4, 3, 40, 40)
+    assert pl.shape == (4, 9, 40, 40)
+    assert ana.shape == (4, 8, 40, 40)
+    assert agg.shape == (4, 36)
+    assert np.isfinite(raw).all() and np.isfinite(pl).all()
+    assert np.isfinite(ana).all() and np.isfinite(agg).all()
+    assert np.allclose(pl.sum(axis=(2, 3)), 1.0)
