@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-RULES_VERSION = "1.1"
+RULES_VERSION = "1.2"
 RESULT_SCHEMA_VERSION = "1.0"
 DATASET_SCHEMA_VERSION = "2.0"
 

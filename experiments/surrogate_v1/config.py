@@ -17,7 +17,9 @@ from pydantic import (
 )
 
 import battlesim as bsm
-from battlesim.contracts import DATASET_SCHEMA_VERSION, RULES_VERSION
+from battlesim.contracts import DATASET_SCHEMA_VERSION
+
+SURROGATE_V1_RULES_VERSION = "1.1"
 
 PositiveInt = Annotated[StrictInt, Field(gt=0)]
 NonNegativeInt = Annotated[StrictInt, Field(ge=0)]
@@ -211,7 +213,7 @@ class PrimaryConfig(StrictExperimentModel):
 class FrozenExperimentConfig(StrictExperimentModel):
     """Frozen Phase 1 configuration consumed by Phase 2-5 without modification."""
 
-    rules_version: StrictStr = RULES_VERSION
+    rules_version: StrictStr = SURROGATE_V1_RULES_VERSION
     dataset_schema_version: StrictStr = DATASET_SCHEMA_VERSION
     max_ticks: PositiveInt = 60
     stalemate_ticks: PositiveInt = 20
@@ -232,8 +234,8 @@ class FrozenExperimentConfig(StrictExperimentModel):
 
     @model_validator(mode="after")
     def _check_frozen_invariants(self) -> Self:
-        if self.rules_version != RULES_VERSION:
-            raise ValueError(f"rules_version must match {RULES_VERSION!r}")
+        if self.rules_version != SURROGATE_V1_RULES_VERSION:
+            raise ValueError(f"rules_version must match {SURROGATE_V1_RULES_VERSION!r}")
         if self.dataset_schema_version != DATASET_SCHEMA_VERSION:
             raise ValueError(
                 f"dataset_schema_version must match {DATASET_SCHEMA_VERSION!r}"

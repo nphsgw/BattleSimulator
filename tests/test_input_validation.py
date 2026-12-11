@@ -59,7 +59,7 @@ def test_scenario_result_records_the_rules_version_constant() -> None:
     battle = bsm.BattleScenario.from_mapping(scenario).run(seed=0)
 
     assert battle.result_ is not None
-    assert battle.result_.rules_version == "1.1"
+    assert battle.result_.rules_version == "1.2"
 
 
 def test_rules_cover_hit_multiplier_is_not_a_scenario_input() -> None:

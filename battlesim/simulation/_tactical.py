@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -62,6 +63,22 @@ def _height(terrain, x: float, y: float) -> float:
     return float(z[xi, yi])
 
 
+def _line_of_sight_obstruction(terrain, start: np.ndarray, end: np.ndarray) -> float:
+    """Maximum positive terrain excess above the sightline (0.0 means clear LOS)."""
+    distance = float(np.linalg.norm(end - start))
+    samples = max(3, int(distance / max(float(terrain.res_), 1e-6)) + 1)
+    start_z = _height(terrain, float(start[0]), float(start[1])) + 0.05
+    end_z = _height(terrain, float(end[0]), float(end[1])) + 0.05
+    max_excess = 0.0
+    for fraction in np.linspace(0.0, 1.0, samples)[1:-1]:
+        point = start + ((end - start) * fraction)
+        sight_z = start_z + ((end_z - start_z) * fraction)
+        excess = _height(terrain, float(point[0]), float(point[1])) - sight_z
+        if excess > max_excess:
+            max_excess = excess
+    return max_excess
+
+
 def _has_line_of_sight(terrain, start: np.ndarray, end: np.ndarray) -> bool:
     distance = float(np.linalg.norm(end - start))
     samples = max(3, int(distance / max(float(terrain.res_), 1e-6)) + 1)
@@ -73,6 +90,109 @@ def _has_line_of_sight(terrain, start: np.ndarray, end: np.ndarray) -> bool:
         if _height(terrain, float(point[0]), float(point[1])) > sight_z:
             return False
     return True
+
+
+@dataclass(frozen=True)
+class _LosCandidate:
+    pos: np.ndarray
+    move_factor: float
+    in_range_and_los: bool
+    obstruction: float
+    distance: float
+    dir_rank: int
+    side_rank: int
+
+
+def _choose_los_reposition(
+    terrain,
+    actor_pos: np.ndarray,
+    target_pos: np.ndarray,
+    delta: np.ndarray,
+    distance: float,
+    speed: float,
+    effective_range: float,
+    stable_id: int,
+    slope_movement: bool,
+) -> tuple[np.ndarray, float] | None:
+    """Pick a 1-step move to clear or reduce blocked LOS (rules version 1.2)."""
+    current_obstruction = _line_of_sight_obstruction(terrain, actor_pos, target_pos)
+    if current_obstruction <= 0.0:
+        return None
+    direction = delta / distance
+    lateral = np.array([-direction[1], direction[0]], dtype=np.float64)
+    inv_sqrt2 = 1.0 / math.sqrt(2.0)
+    prefer_left = (stable_id & 1) == 0
+    candidate_dirs = (
+        (direction, 0, 0),
+        ((direction + lateral) * inv_sqrt2, 1, 0 if prefer_left else 1),
+        ((direction - lateral) * inv_sqrt2, 1, 1 if prefer_left else 0),
+        (lateral, 2, 0 if prefer_left else 1),
+        (-lateral, 2, 1 if prefer_left else 0),
+    )
+    xmin, xmax, ymin, ymax = terrain.bounds_
+    actor_z = _height(terrain, float(actor_pos[0]), float(actor_pos[1]))
+    valid: list[_LosCandidate] = []
+    for unit_dir, dir_rank, side_rank in candidate_dirs:
+        move = unit_dir * speed
+        move_factor = 1.0
+        if slope_movement:
+            dest = actor_pos + move
+            rise = _height(terrain, float(dest[0]), float(dest[1])) - actor_z
+            move_factor = 1.0 / (1.0 + max(rise, 0.0))
+            move = move * move_factor
+        cand_pos = np.array(
+            [
+                np.clip(actor_pos[0] + move[0], xmin, xmax),
+                np.clip(actor_pos[1] + move[1], ymin, ymax),
+            ],
+            dtype=np.float64,
+        )
+        if float(np.linalg.norm(cand_pos - actor_pos)) <= 1e-9:
+            continue
+        cand_dist = float(np.linalg.norm(target_pos - cand_pos))
+        cand_obs = _line_of_sight_obstruction(terrain, cand_pos, target_pos)
+        in_range_and_los = (cand_dist <= effective_range) and (cand_obs <= 0.0)
+        obs_close = math.isclose(
+            cand_obs, current_obstruction, rel_tol=1e-7, abs_tol=1e-9
+        )
+        obs_improved = (cand_obs < current_obstruction) and not obs_close
+        dist_close = math.isclose(cand_dist, distance, rel_tol=1e-7, abs_tol=1e-9)
+        dist_improved = (cand_dist < distance) and not dist_close
+        strictly_improved = obs_improved or (
+            (cand_obs <= current_obstruction or obs_close) and dist_improved
+        )
+        if not (in_range_and_los or strictly_improved):
+            continue
+        valid.append(
+            _LosCandidate(
+                pos=cand_pos,
+                move_factor=move_factor,
+                in_range_and_los=in_range_and_los,
+                obstruction=cand_obs,
+                distance=cand_dist,
+                dir_rank=dir_rank,
+                side_rank=side_rank,
+            )
+        )
+    if not valid:
+        return None
+    pool = [c for c in valid if c.in_range_and_los]
+    if not pool:
+        pool = valid
+    min_obs = min(c.obstruction for c in pool)
+    pool = [
+        c
+        for c in pool
+        if math.isclose(c.obstruction, min_obs, rel_tol=1e-7, abs_tol=1e-9)
+    ]
+    min_dist = min(c.distance for c in pool)
+    pool = [
+        c
+        for c in pool
+        if math.isclose(c.distance, min_dist, rel_tol=1e-7, abs_tol=1e-9)
+    ]
+    chosen = min(pool, key=lambda c: (c.dir_rank, c.side_rank))
+    return chosen.pos, chosen.move_factor
 
 
 def target_score(M: np.ndarray, actor: int, candidates: np.ndarray) -> np.ndarray:
@@ -533,6 +653,25 @@ def simulate_tactical(
                         ),
                     )
                 proposed[actor] = clipped
+            elif (
+                rules.line_of_sight
+                and distance <= effective_range
+                and distance > 1e-12
+                and float(snapshot["speed"][actor]) > 0.0
+            ):
+                reposition = _choose_los_reposition(
+                    terrain,
+                    actor_pos,
+                    target_pos,
+                    delta,
+                    distance,
+                    float(snapshot["speed"][actor]),
+                    effective_range,
+                    int(snapshot["stable_id"][actor]),
+                    rules.slope_movement,
+                )
+                if reposition is not None:
+                    proposed[actor], M["move_factor"][actor] = reposition
 
         proposed[:, 0] = np.clip(proposed[:, 0], terrain.bounds_[0], terrain.bounds_[1])
         proposed[:, 1] = np.clip(proposed[:, 1], terrain.bounds_[2], terrain.bounds_[3])

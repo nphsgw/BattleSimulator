@@ -5,7 +5,7 @@
 現行実装の詳細仕様は `docs/current-spec.md` を参照する。
 
 ## Current Rule Baseline
-- rules version `1.1` は、2 次元、離散時間、unit 単位の agent-based model とする
+- rules version `1.2` は、2 次元、離散時間、unit 単位の agent-based model とする
 - 1 tick は 1 秒、距離は任意の一貫した距離単位、速度は距離/tick とする
 - 攻撃は hitscan とし、弾丸の飛翔時間と弾薬は扱わない
 - 本書の「legacy」は、`Battle` が使わない低レベル API
@@ -36,6 +36,23 @@
   遠い方を選び、同距離なら `x`、次に `y` が大きい方を選ぶ
 - 敵へ接近するときは射程境界を移動上限とし、移動線分の交差判定で
   高速unit同士の通り抜けも防ぐ
+- rules version `1.2` で `line_of_sight` が有効なとき、現在targetが射程内かつ
+  通常の移動意図が無い(後退も射程外接近もしない)にもかかわらず、tick開始時
+  snapshot で target への line-of-sight が遮蔽されている場合、unit は視線を
+  確保するための 1 ステップ再配置を試みる:
+  - target 方向単位ベクトル $\hat{d}$ と直交単位ベクトル $\hat{n} = (-\hat{d}_y, \hat{d}_x)$
+    から、前進 $\hat{d}$、斜め前 $(\hat{d} \pm \hat{n}) / \sqrt{2}$、横 $\pm \hat{n}$ の
+    5 方向を候補とし、速度・上り勾配補正(`slope_movement`)・戦場 `bounds` クリップを
+    適用した移動先を得る(実移動量が `1e-9` 以下の候補は除外)
+  - 各位置の最大遮蔽超過量 `max_obstruction` を、line-of-sight と同じ標本点列における
+    `max(0.0, max_k (terrain_z(p_k) - sight_z(p_k)))` と定義する
+  - 振動を防ぐため、有効候補は (a) 移動後に射程内かつ LOS が通る、または
+    (b) `(max_obstruction, distance_to_target)` が現在位置より辞書順で厳密に改善する
+    候補に限定する(同点許容差は `rtol=1e-7, atol=1e-9`)。有効候補が無ければ移動しない
+  - 有効候補の中から、(1) 射程内かつ LOS が通る、(2) `max_obstruction` が最小、
+    (3) `distance_to_target` が最小、(4) 方向ランク(前進 > 斜め前 > 横)、
+    (5) 左右対称ペアの同点は `stable_id & 1 == 0` なら $+\hat{n}$ 側、そうでなければ
+    $-\hat{n}$ 側、の辞書順で 1 つを選ぶ
 - 返却フレームは初期状態を frame 0 とし、各 tick の解決後の状態を追加する。最大 tick 到達時も最後の更新結果を含める
 - 命中時のダメージは `damage * (((z_i - z_j) / 2) + 1)` とする。`z_i` は
   攻撃者、`z_j` は対象の地形高さで、rules version `1.1` では結果を 0 未満にしない
@@ -74,6 +91,12 @@
   記録済み。本書にはそれ以外の規則を追加する
 
 ## Version History
+- `1.1` → `1.2`(意味変更あり。`1.1` と `1.2` の結果・dataset行を混ぜない):
+  - `line_of_sight` 有効時に、射程内で現在targetへの視線が遮蔽されているunitが
+    その場で膠着せず、5方向候補から視線確保・遮蔽超過量最小化・距離短縮の辞書順で
+    1ステップ再配置するルールを追加した(`stable_id` ベースの決定論的左右タイブレーク)
+  - `1.1` の結果はLOS遮蔽が発生しない場合も `1.2` の `trial_id` と一致しない
+    (`rules.version` を含むため)。意図した区別である
 - `1.0` → `1.1`(意味変更あり。`1.0` と `1.1` の結果・dataset行を混ぜない):
   - `hit_and_run` は、現在のtargetに対し速度と射程がともに厳密に大きい場合だけ
     後退・横移動を行い、そうでなければ `aggressive` と同じ動作になった
@@ -103,7 +126,7 @@
 - シミュレーション結果が変わる変更は、実装前または同時にここを更新する
 - 後方互換を壊す場合は、その理由を記録する
 - `Battle.simulate()` の frame 戻り値と `Battle.simulate_k()` の DataFrame 戻り値は
-  rules version 1.1 でも維持し、構造化結果は `Battle.result_` へ追加する
+  rules version 1.2 でも維持し、構造化結果は `Battle.result_` へ追加する
 - 再現性の保証範囲は、同一 battlesim、Python、NumPy の版と同一 platform 上とする
   platform や依存ライブラリをまたぐ bit 単位一致は保証しない
 
@@ -119,7 +142,7 @@
 - 同じ tick で複数の条件を満たす場合は、上の列挙順(`objective` が最優先、
   `timeout` が最後)で判定する
 - winner は team ID の tuple とする。未決着・相打ちは空、同tickに別objectiveを
-  達成した場合は複数を許す(複数になりうるのは `objective` のみ)。複雑な同盟はrules version 1.1では扱わない
+  達成した場合は複数を許す(複数になりうるのは `objective` のみ)。複雑な同盟はrules version 1.2では扱わない
 
 ## Spatial Rules Version 1
 
@@ -128,5 +151,5 @@
   視線より地形が高い場合に遮蔽とする
 - unit は `Radius` を持ち、移動線分の接触時刻で停止した後、残る重なりを
   soft separationで解消する
-- armor は rules version 1.1 では damage を先に吸収する追加耐久値として維持する
+- armor は rules version 1.2 では damage を先に吸収する追加耐久値として維持する
 - objective は円形 zone とし、単独陣営が占有して必要 tick を満たした場合に勝利する

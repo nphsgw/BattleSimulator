@@ -841,8 +841,8 @@ def test_battle_rules_reject_a_version_other_than_the_code_constant():
     BattleRules refuses any other version (docs/current-spec.md, Battle `rules`).
     Rejects relabelling a run through the Python API.
     """
-    assert bsm.BattleRules().version == "1.1"
-    for bad in ("9.9", "", "1.0", "1.1.0"):
+    assert bsm.BattleRules().version == "1.2"
+    for bad in ("9.9", "", "1.0", "1.1", "1.2.0"):
         try:
             bsm.BattleRules(version=bad)
         except ValueError as error:
@@ -931,3 +931,260 @@ def test_battle_rules_has_no_cover_hit_multiplier():
         pass
     else:
         raise AssertionError("cover_hit_multiplier was accepted")
+
+
+def _custom_terrain(bounds: tuple[float, float, float, float], res: float, height_fn):
+    terrain = bsm.Terrain(bounds, res=res, form="grid")
+    xmin, xmax, ymin, ymax = bounds
+    nx = int(round((xmax - xmin) / res))
+    ny = int(round((ymax - ymin) / res))
+    xs = np.linspace(xmin, xmax, nx, dtype=np.float64)
+    ys = np.linspace(ymin, ymax, ny, dtype=np.float64)
+    x_grid, y_grid = np.meshgrid(xs, ys, indexing="ij")
+    terrain._Z = np.asarray(height_fn(x_grid, y_grid), dtype=np.float64)
+    return terrain
+
+
+def _run_battle_on_custom_terrain(battle: bsm.Battle, terrain: bsm.Terrain):
+    """Run Battle._presim + simulate_tactical without regenerating terrain._Z."""
+    battle.apply_terrain(terrain)
+    streams = RandomStreams.from_seed(battle.seed)
+    battle._presim(streams, battle.rules)
+    assert battle.M_ is not None
+    run = simulate_tactical(
+        battle.M_,
+        terrain,
+        rules=battle.rules,
+        streams=streams,
+        scenario_id=battle._scenario_id(battle.rules),
+        simulator_version=bsm.__version__,
+    )
+    return run.frames, run.result, battle.M_
+
+
+def test_los_reposition_sidesteps_pillar_to_clear_sightline():
+    """Claim: in rules 1.2, an in-range unit with blocked LOS sidesteps/diagonally
+    moves to clear LOS and fires in the same tick (docs/simulation-rules.md).
+    Hand-derived micro scenario: narrow pillar at x,y in [4.5, 5.5]; Red at (3,5)
+    with speed=1.5 reaches diagonal (4.06, 5±1.06) which clears the pillar in 1 step.
+    Detects: standing still on blocked LOS (v1.1), or preferring distance over LOS.
+    """
+    database = {
+        "Name": ["Red", "Blue"],
+        "Allegiance": ["A", "B"],
+        "HP": [40, 40],
+        "Armor": [0, 0],
+        "Damage": [10, 10],
+        "Accuracy": [100, 100],
+        "Miss": [0, 0],
+        "Movement Speed": [1.5, 0.0],
+        "Range": [6.0, 6.0],
+        "Attack Interval": [1, 1],
+        "Radius": [0.2, 0.2],
+    }
+
+    def pillar(x, y):
+        return np.where((x >= 4.5) & (x <= 5.5) & (y >= 4.5) & (y <= 5.5), 2.0, 0.0)
+
+    battle = bsm.Battle(
+        database,
+        bounds=(0.0, 10.0, 0.0, 10.0),
+        use_tqdm=False,
+        seed=0,
+        rules=bsm.BattleRules(max_ticks=5, line_of_sight=True),
+    )
+    battle.create_army(
+        [
+            bsm.Composite("Red", 1, initial_positions=((3.0, 5.0),)),
+            bsm.Composite("Blue", 1, initial_positions=((7.0, 5.0),)),
+        ]
+    )
+    terrain = _custom_terrain((0.0, 10.0, 0.0, 10.0), 0.25, pillar)
+    frames, result, _ = _run_battle_on_custom_terrain(battle, terrain)
+    # Tick 1: Red moves diagonally off y=5.0 to clear the pillar and fires.
+    assert abs(float(frames[1]["y"][0]) - 5.0) > 0.5
+    assert float(frames[1]["x"][0]) > 3.5
+    assert result.teams[0].shots >= 1
+    assert result.termination_reason != bsm.TerminationReason.STALEMATE
+
+
+def test_los_reposition_reduces_obstruction_toward_saddle():
+    """Claim: when no 1-step move clears LOS, the unit moves toward smaller
+    maximum terrain obstruction (docs/simulation-rules.md).
+    Hand-derived micro scenario: thick wall x in [4, 6] with low saddle at y > 5.0
+    (z=0.6) and high ridge at y <= 5.0 (z=3.0). From (2.5, 6.0) to (7.5, 5.0),
+    y across x in [4, 6] stays in [5.3, 5.7] (grid sample y >= 5.128 > 5.0,
+    max_obstruction=0.55 vs 2.95), so Red at (2.5, 5.0) must move toward +y.
+    Detects: ignoring max_obstruction and always stepping straight forward.
+    """
+    database = {
+        "Name": ["Red", "Blue"],
+        "Allegiance": ["A", "B"],
+        "HP": [50, 50],
+        "Armor": [0, 0],
+        "Damage": [10, 10],
+        "Accuracy": [100, 100],
+        "Miss": [0, 0],
+        "Movement Speed": [1.0, 0.0],
+        "Range": [6.0, 6.0],
+        "Attack Interval": [1, 1],
+        "Radius": [0.2, 0.2],
+    }
+
+    def ridge_with_saddle(x, y):
+        in_wall = (x >= 4.0) & (x <= 6.0)
+        return np.where(in_wall, np.where(y > 5.0, 0.6, 3.0), 0.0)
+
+    battle = bsm.Battle(
+        database,
+        bounds=(0.0, 10.0, 0.0, 10.0),
+        use_tqdm=False,
+        seed=0,
+        rules=bsm.BattleRules(max_ticks=2, line_of_sight=True),
+    )
+    battle.create_army(
+        [
+            bsm.Composite("Red", 1, initial_positions=((2.5, 5.0),)),
+            bsm.Composite("Blue", 1, initial_positions=((7.5, 5.0),)),
+        ]
+    )
+    terrain = _custom_terrain((0.0, 10.0, 0.0, 10.0), 0.25, ridge_with_saddle)
+    frames, _, _ = _run_battle_on_custom_terrain(battle, terrain)
+    assert float(frames[1]["y"][0]) > 5.5
+
+
+def test_los_reposition_registration_order_invariant_and_stable_id_tiebreak():
+    """Claim: LOS reposition is independent of Composite registration order and
+    breaks exact left/right ties using stable_id parity (not array index or y).
+    """
+    database = {
+        "Name": ["Red", "Blue"],
+        "Allegiance": ["A", "B"],
+        "HP": [40, 40],
+        "Armor": [0, 0],
+        "Damage": [10, 10],
+        "Accuracy": [100, 100],
+        "Miss": [0, 0],
+        "Movement Speed": [1.5, 1.5],
+        "Range": [6.0, 6.0],
+        "Attack Interval": [1, 1],
+        "Radius": [0.2, 0.2],
+    }
+
+    def sym_pillar(x, y):
+        return np.where((x >= 4.5) & (x <= 5.5) & (y >= 4.5) & (y <= 5.5), 2.0, 0.0)
+
+    def run_order(composites):
+        battle = bsm.Battle(
+            database,
+            bounds=(0.0, 10.0, 0.0, 10.0),
+            use_tqdm=False,
+            seed=0,
+            rules=bsm.BattleRules(max_ticks=10, line_of_sight=True),
+        )
+        battle.create_army(composites)
+        terrain = _custom_terrain((0.0, 10.0, 0.0, 10.0), 0.25, sym_pillar)
+        return _run_battle_on_custom_terrain(battle, terrain)
+
+    comp_r = bsm.Composite("Red", 1, initial_positions=((3.0, 5.0),))
+    comp_b = bsm.Composite("Blue", 1, initial_positions=((7.0, 5.0),))
+    frames_ab, res_ab, m_ab = run_order([comp_r, comp_b])
+    frames_ba, res_ba, _ = run_order([comp_b, comp_r])
+
+    assert res_ab.scenario_id == res_ba.scenario_id
+    assert res_ab.winner_team_ids == res_ba.winner_team_ids
+    assert res_ab.ticks == res_ba.ticks
+    assert res_ab.teams == res_ba.teams
+    assert res_ab.events == res_ba.events
+
+    # Verify stable_id parity determines the +n (left = +y for +x heading) vs -n side.
+    red_stable_id = int(m_ab["stable_id"][0])
+    expected_sign = 1.0 if (red_stable_id & 1) == 0 else -1.0
+    assert (float(frames_ab[1]["y"][0]) - 5.0) * expected_sign > 0.5
+
+
+def test_los_reposition_respects_disabled_los_and_zero_speed():
+    """Claim: LOS reposition does not fire when line_of_sight=False, and speed=0
+    stays stationary without error.
+    """
+    database = {
+        "Name": ["Red", "Blue"],
+        "Allegiance": ["A", "B"],
+        "HP": [40, 40],
+        "Armor": [0, 0],
+        "Damage": [10, 10],
+        "Accuracy": [100, 100],
+        "Miss": [0, 0],
+        "Movement Speed": [1.5, 0.0],
+        "Range": [6.0, 6.0],
+        "Attack Interval": [1, 1],
+        "Radius": [0.2, 0.2],
+    }
+
+    def pillar(x, y):
+        return np.where((x >= 4.5) & (x <= 5.5) & (y >= 4.5) & (y <= 5.5), 2.0, 0.0)
+
+    terrain = _custom_terrain((0.0, 10.0, 0.0, 10.0), 0.25, pillar)
+
+    # line_of_sight=False: Red stays at (3.0, 5.0) and shoots directly.
+    b_nolos = bsm.Battle(
+        database,
+        bounds=(0.0, 10.0, 0.0, 10.0),
+        use_tqdm=False,
+        seed=0,
+        rules=bsm.BattleRules(max_ticks=2, line_of_sight=False),
+    )
+    b_nolos.create_army(
+        [
+            bsm.Composite("Red", 1, initial_positions=((3.0, 5.0),)),
+            bsm.Composite("Blue", 1, initial_positions=((7.0, 5.0),)),
+        ]
+    )
+    frames_nolos, _, _ = _run_battle_on_custom_terrain(b_nolos, terrain)
+    assert np.isclose(float(frames_nolos[1]["x"][0]), 3.0)
+    assert np.isclose(float(frames_nolos[1]["y"][0]), 5.0)
+
+    # speed=0 for both units with LOS blocked -> stationary stalemate, no crash.
+    db_static = {**database, "Movement Speed": [0.0, 0.0]}
+    b_static = bsm.Battle(
+        db_static,
+        bounds=(0.0, 10.0, 0.0, 10.0),
+        use_tqdm=False,
+        seed=0,
+        rules=bsm.BattleRules(max_ticks=10, stalemate_ticks=3, line_of_sight=True),
+    )
+    b_static.create_army(
+        [
+            bsm.Composite("Red", 1, initial_positions=((3.0, 5.0),)),
+            bsm.Composite("Blue", 1, initial_positions=((7.0, 5.0),)),
+        ]
+    )
+    _, res_static, _ = _run_battle_on_custom_terrain(b_static, terrain)
+    assert res_static.termination_reason == bsm.TerminationReason.STALEMATE
+    assert res_static.teams[0].shots == 0
+
+
+def test_los_reposition_breaks_stalemate_on_chokepoint_and_ridge():
+    """Regression: chokepoint_ood and ridge_flank stalled with stalemate under
+    rules 1.1 on these placements; rules 1.2 must engage (shots > 0, non-stalemate).
+    """
+    from experiments.surrogate_v1.placement_grid import (
+        DiscretePlacement,
+        default_placement_grid,
+    )
+    from experiments.surrogate_v1.runner import evaluate_placement_trial
+    from experiments.surrogate_v1.terrains import generate_terrain_instance
+
+    grid = default_placement_grid()
+    cases = (
+        ("chokepoint_ood", DiscretePlacement((0, 21), (12, 7))),
+        ("ridge_flank", DiscretePlacement((3, 15), (12, 7))),
+    )
+    for family, placement in cases:
+        terrain = generate_terrain_instance(family, 0)
+        result = evaluate_placement_trial(
+            terrain, placement, combat_seed=1000, grid=grid, max_ticks=80
+        )
+        total_shots = sum(team.shots for team in result.teams)
+        assert total_shots > 0, f"{family} had 0 shots under rules 1.2"
+        assert result.termination_reason != bsm.TerminationReason.STALEMATE

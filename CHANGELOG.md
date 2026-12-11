@@ -11,6 +11,12 @@ All notable changes to this project will be documented in this file.
 - Scenario input `units` gives inline unit stats and team IDs instead of `database`.
 
 ### Changed
+- Rules version is now `1.2`. When `line_of_sight` is enabled and a unit is in range
+  with no regular move intent but its line of sight to the current target is blocked,
+  it attempts a deterministic 1-step reposition across 5 directions (forward, diagonal
+  forward, lateral) to clear LOS, reduce maximum terrain obstruction, or close
+  distance, using a `stable_id`-based lateral tie-break. Rows made with rules `1.1`
+  must not be mixed with `1.2`.
 - Dataset schema is now `2.0`. Resuming a `1.0` table is refused.
 - `scenario_id` is the SHA-256 of `scenario_json`. It no longer changes with the seed
   when sampled positions expand the bounds, and it now covers team IDs and

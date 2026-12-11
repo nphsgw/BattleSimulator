@@ -1,13 +1,13 @@
 {
-  "rules_version": "1.1",
+  "rules_version": "1.2",
   "seeds": 32,
-  "team_0_wins": 7,
-  "team_1_wins": 14,
+  "team_0_wins": 8,
+  "team_1_wins": 13,
   "undecided": 11,
   "termination_reasons": {
     "elimination": 21,
-    "stalemate": 3,
-    "timeout": 8
+    "stalemate": 2,
+    "timeout": 9
   },
-  "mean_ticks": 27.5625
+  "mean_ticks": 27.34375
 }

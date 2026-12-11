@@ -363,6 +363,9 @@ TOML scenarioの `position_parameters` と Python の `ArmySpec` は、シミュ
 ### `aggressive`
 rules version 1:
 - 射程外なら対象へ接近する
+- 射程内でも `line_of_sight` が有効かつ対象への視線が遮蔽されている場合は、
+  5方向候補から視線確保・最大遮蔽超過量最小化・距離短縮の辞書順で 1 ステップ
+  再配置する(rules version 1.2、詳細は `docs/simulation-rules.md`)
 - 全unitの移動と衝突解決後、射程・射線・命中を判定する
 
 legacy低レベルAIでは、5%の強制前進判定と命中判定に独立乱数を使う。
@@ -375,7 +378,10 @@ rules version 1:
 - 優位な場合だけ hit-and-run を行う:
   - 射程外なら接近
   - 相手の射程内に入りすぎたら後退
-  - 境界で直接後退できなければ横移動を試し、移動後に射程内なら攻撃する
+  - 境界で直接後退できなければ横移動を試す
+  - 射程内かつ後退しない状態で `line_of_sight` が遮蔽されている場合は、
+    `aggressive` と同じく 1 ステップ視線再配置を試す(rules version 1.2)
+  - 移動後に射程・視線内なら攻撃する
 - 優位でない場合は `aggressive` と同じ動作(後退も横移動もしない)にフォールバックする
 
 legacy低レベルAIでは従来の絶対標高による実効射程式を維持する。
