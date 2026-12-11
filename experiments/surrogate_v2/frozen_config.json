@@ -1,0 +1,81 @@
+{
+  "bounds": {
+    "terrain_resolution": 0.25,
+    "xmax": 10.0,
+    "xmin": 0.0,
+    "ymax": 10.0,
+    "ymin": 0.0
+  },
+  "dataset_schema_version": "2.0",
+  "h1c_training_sizes": [
+    100,
+    400,
+    1600
+  ],
+  "h3_noninferiority_delta": 0.02680101053312008,
+  "hypervolume_reference_point": [
+    -0.9687136819917861,
+    -1.1944483717826948
+  ],
+  "max_ticks": 80,
+  "objective_spearman_rho": -0.011506431801453191,
+  "objectives": [
+    "net_durability_margin_vs_north",
+    "net_durability_margin_vs_south"
+  ],
+  "pilot_summary": {
+    "mean_nd_count": 5.666666666666667,
+    "mean_rs50_hv_ratio": 0.8705517593037609,
+    "mean_spearman_rho": 0.0026943138627395307,
+    "mean_stalemate_rate": 0.005,
+    "mean_undecided_rate": 0.06506944444444444,
+    "pilot_candidates": 1200.0,
+    "pilot_igd_std": 0.05360202106624016,
+    "pilot_trials": 14400.0
+  },
+  "primary": {
+    "alpha": 0.05,
+    "bottleneck_channels_k": 8,
+    "budget_allocation": {
+      "batch_size": 10,
+      "candidates_per_run": 100,
+      "combat_seeds_per_candidate": 12,
+      "initial_doe_candidates": 25,
+      "name": "candidate_heavy"
+    },
+    "ensemble_size": 5,
+    "infill_rule": "uncertainty_aware",
+    "runs_per_condition": 36,
+    "sensitivity_budget_allocation": {
+      "batch_size": 5,
+      "candidates_per_run": 60,
+      "combat_seeds_per_candidate": 20,
+      "initial_doe_candidates": 20,
+      "name": "seed_heavy"
+    },
+    "target_effect_a12": 0.71,
+    "target_power": 0.8
+  },
+  "regret_augmented_rho": 0.05,
+  "regret_normalization_max": [
+    0.8901905948168611,
+    0.9444837178269477
+  ],
+  "regret_normalization_min": [
+    -0.7997223841000909,
+    -1.0
+  ],
+  "regret_weight_count": 21,
+  "rules_version": "1.2",
+  "stalemate_ticks": 25,
+  "terrain_families_confirmatory": [
+    "hills_cover",
+    "ridge_flank",
+    "asymmetric_highground",
+    "valley_scattered_cover"
+  ],
+  "terrain_families_ood": [
+    "chokepoint_ood",
+    "terraced_fortress_ood"
+  ]
+}
